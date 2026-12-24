@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -23,6 +25,82 @@ namespace Smart7zLauncher
             ".zip", ".7z", ".rar", ".tar", ".gz", ".xz", ".bz2", ".iso", ".001"
         };
 
+        private static readonly Dictionary<string, string> FormatFriendlyNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            { ".zip", "ZIP 壓縮檔 (Smart7z)" },
+            { ".7z",  "7Z 壓縮檔 (Smart7z)" },
+            { ".rar", "RAR 壓縮檔 (Smart7z)" },
+            { ".tar", "TAR 封存檔 (Smart7z)" },
+            { ".gz",  "GZ 壓縮檔 (Smart7z)" },
+            { ".xz",  "XZ 壓縮檔 (Smart7z)" },
+            { ".bz2", "BZ2 壓縮檔 (Smart7z)" },
+            { ".iso", "ISO 光碟映像檔 (Smart7z)" },
+            { ".001", "分卷壓縮檔 (Smart7z)" }
+        };
+
+        private static string IconsDirectory =>
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Smart7zLauncher", "Icons");
+
+        public static string GetProgIdForExtension(string ext)
+        {
+            string clean = (ext ?? string.Empty).Trim().TrimStart('.').ToLowerInvariant();
+            if (string.IsNullOrEmpty(clean))
+                return ProgId;
+            return $"{ProgId}.{clean}";
+        }
+
+        private static string ExtractFormatIcon(string ext)
+        {
+            string clean = (ext ?? string.Empty).Trim().TrimStart('.').ToLowerInvariant();
+            if (string.IsNullOrEmpty(clean))
+                return null;
+
+            string resourceName = $"Smart7zLauncher.Assets.Icons.{clean}.ico";
+            var asm = Assembly.GetExecutingAssembly();
+            using (var stream = asm.GetManifestResourceStream(resourceName))
+            {
+                if (stream == null)
+                    return null;
+
+                string dir = IconsDirectory;
+                Directory.CreateDirectory(dir);
+                string targetPath = Path.Combine(dir, $"{clean}.ico");
+
+                using (var fs = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.Read))
+                {
+                    stream.CopyTo(fs);
+                }
+
+                return targetPath;
+            }
+        }
+
+        private static void RegisterProgIdEntry(string progId, string friendlyName, string iconSpec, string exePath)
+        {
+            using (var progKey = Registry.CurrentUser.CreateSubKey($@"{ClassesSubKey}\{progId}"))
+            {
+                progKey.SetValue(string.Empty, friendlyName);
+                using (var iconKey = progKey.CreateSubKey("DefaultIcon"))
+                    iconKey.SetValue(string.Empty, iconSpec);
+
+                using (var openKey = progKey.CreateSubKey(@"shell\open"))
+                {
+                    openKey.SetValue(string.Empty, "以 Smart7zLauncher 檢視");
+                    openKey.SetValue("Icon", $"\"{exePath}\",0");
+                    using (var cmdKey = openKey.CreateSubKey("command"))
+                        cmdKey.SetValue(string.Empty, $"\"{exePath}\" --view \"%1\"");
+                }
+
+                using (var extractKey = progKey.CreateSubKey(@"shell\smart_extract"))
+                {
+                    extractKey.SetValue(string.Empty, "智慧解壓縮 (Smart7z)");
+                    extractKey.SetValue("Icon", $"\"{exePath}\",0");
+                    using (var cmdKey = extractKey.CreateSubKey("command"))
+                        cmdKey.SetValue(string.Empty, $"\"{exePath}\" \"%1\"");
+                }
+            }
+        }
+
         private const int SHCNE_ASSOCCHANGED = 0x08000000;
         private const uint SHCNF_IDLIST = 0x0000;
 
@@ -40,28 +118,34 @@ namespace Smart7zLauncher
                     .Select(e => e.StartsWith(".") ? e.ToLowerInvariant() : "." + e.ToLowerInvariant()),
                 StringComparer.OrdinalIgnoreCase);
 
-            // 1. Register ProgID
-            using (var progKey = Registry.CurrentUser.CreateSubKey($@"{ClassesSubKey}\{ProgId}"))
+            // 1. Keep legacy fallback ProgID registered (in case existing UserChoice points to it)
+            RegisterProgIdEntry(ProgId, "Smart7zLauncher 壓縮檔", $"\"{exePath}\",0", exePath);
+
+            // 1b. Extract per-format icons and register per-extension ProgIDs
+            var extProgIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string ext in selected)
             {
-                progKey.SetValue(string.Empty, "Smart7zLauncher 壓縮檔");
-                using (var iconKey = progKey.CreateSubKey("DefaultIcon"))
-                    iconKey.SetValue(string.Empty, $"\"{exePath}\",0");
+                string extProgId = GetProgIdForExtension(ext);
+                extProgIds[ext] = extProgId;
 
-                using (var openKey = progKey.CreateSubKey(@"shell\open"))
+                string iconPath = null;
+                try
                 {
-                    openKey.SetValue(string.Empty, "以 Smart7zLauncher 檢視");
-                    openKey.SetValue("Icon", $"\"{exePath}\",0");
-                    using (var cmdKey = openKey.CreateSubKey("command"))
-                        cmdKey.SetValue(string.Empty, $"\"{exePath}\" --view \"%1\"");
+                    iconPath = ExtractFormatIcon(ext);
+                }
+                catch
+                {
                 }
 
-                using (var extractKey = progKey.CreateSubKey(@"shell\smart_extract"))
-                {
-                    extractKey.SetValue(string.Empty, "智慧解壓縮 (Smart7z)");
-                    extractKey.SetValue("Icon", $"\"{exePath}\",0");
-                    using (var cmdKey = extractKey.CreateSubKey("command"))
-                        cmdKey.SetValue(string.Empty, $"\"{exePath}\" \"%1\"");
-                }
+                string iconSpec = !string.IsNullOrEmpty(iconPath)
+                    ? $"\"{iconPath}\",0"
+                    : $"\"{exePath}\",0";
+
+                string friendlyName;
+                if (!FormatFriendlyNames.TryGetValue(ext, out friendlyName))
+                    friendlyName = $"{ext.TrimStart('.').ToUpperInvariant()} 壓縮檔 (Smart7z)";
+
+                RegisterProgIdEntry(extProgId, friendlyName, iconSpec, exePath);
             }
 
             // 2. Register Applications\Smart7zLauncher.exe
@@ -93,7 +177,7 @@ namespace Smart7zLauncher
                 {
                     foreach (string ext in selected)
                     {
-                        faKey.SetValue(ext, ProgId);
+                        faKey.SetValue(ext, extProgIds[ext]);
                     }
                 }
             }
@@ -106,20 +190,23 @@ namespace Smart7zLauncher
             // 4. Register/Unregister per-extension OpenWithProgids and Default ProgID
             foreach (string ext in SupportedExtensions)
             {
+                string extProgId = GetProgIdForExtension(ext);
                 if (selected.Contains(ext))
                 {
                     using (var extKey = Registry.CurrentUser.CreateSubKey($@"{ClassesSubKey}\{ext}"))
                     {
-                        extKey.SetValue(string.Empty, ProgId);
+                        extKey.SetValue(string.Empty, extProgId);
                         using (var owpKey = extKey.CreateSubKey("OpenWithProgids"))
                         {
-                            owpKey.SetValue(ProgId, string.Empty, RegistryValueKind.String);
+                            owpKey.SetValue(extProgId, string.Empty, RegistryValueKind.String);
+                            owpKey.DeleteValue(ProgId, throwOnMissingValue: false);
                         }
                     }
                 }
                 else
                 {
                     CleanupExtensionKey(ext);
+                    Registry.CurrentUser.DeleteSubKeyTree($@"{ClassesSubKey}\{extProgId}", throwOnMissingSubKey: false);
                 }
             }
 
@@ -131,6 +218,7 @@ namespace Smart7zLauncher
             foreach (string ext in SupportedExtensions)
             {
                 CleanupExtensionKey(ext);
+                Registry.CurrentUser.DeleteSubKeyTree($@"{ClassesSubKey}\{GetProgIdForExtension(ext)}", throwOnMissingSubKey: false);
             }
 
             Registry.CurrentUser.DeleteSubKeyTree($@"{ClassesSubKey}\{ProgId}", throwOnMissingSubKey: false);
@@ -140,6 +228,16 @@ namespace Smart7zLauncher
             using (var regAppsKey = Registry.CurrentUser.OpenSubKey(RegisteredAppsSubKey, writable: true))
             {
                 regAppsKey?.DeleteValue(AppKeyName, throwOnMissingValue: false);
+            }
+
+            try
+            {
+                string dir = IconsDirectory;
+                if (Directory.Exists(dir))
+                    Directory.Delete(dir, recursive: true);
+            }
+            catch
+            {
             }
 
             NotifyShellAssocChanged();
@@ -155,18 +253,27 @@ namespace Smart7zLauncher
                 {
                     foreach (string name in faKey.GetValueNames())
                     {
-                        if (string.Equals(faKey.GetValue(name) as string, ProgId, StringComparison.OrdinalIgnoreCase))
+                        var val = faKey.GetValue(name) as string;
+                        if (string.Equals(val, ProgId, StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(val, GetProgIdForExtension(name), StringComparison.OrdinalIgnoreCase))
+                        {
                             result.Add(name.ToLowerInvariant());
+                        }
                     }
                 }
             }
 
             foreach (string ext in SupportedExtensions)
             {
+                string extProgId = GetProgIdForExtension(ext);
                 using (var owpKey = Registry.CurrentUser.OpenSubKey($@"{ClassesSubKey}\{ext}\OpenWithProgids", writable: false))
                 {
-                    if (owpKey != null && owpKey.GetValueNames().Any(n => string.Equals(n, ProgId, StringComparison.OrdinalIgnoreCase)))
+                    if (owpKey != null && owpKey.GetValueNames().Any(n =>
+                        string.Equals(n, ProgId, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(n, extProgId, StringComparison.OrdinalIgnoreCase)))
+                    {
                         result.Add(ext);
+                    }
                 }
             }
 
@@ -203,13 +310,15 @@ namespace Smart7zLauncher
         {
             try
             {
+                string extProgId = GetProgIdForExtension(ext);
                 using (var extKey = Registry.CurrentUser.OpenSubKey($@"{ClassesSubKey}\{ext}", writable: true))
                 {
                     if (extKey == null)
                         return;
 
                     var currentDefault = extKey.GetValue(string.Empty) as string;
-                    if (string.Equals(currentDefault, ProgId, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(currentDefault, ProgId, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(currentDefault, extProgId, StringComparison.OrdinalIgnoreCase))
                     {
                         extKey.DeleteValue(string.Empty, throwOnMissingValue: false);
                     }
@@ -217,6 +326,7 @@ namespace Smart7zLauncher
                     using (var owpKey = extKey.OpenSubKey("OpenWithProgids", writable: true))
                     {
                         owpKey?.DeleteValue(ProgId, throwOnMissingValue: false);
+                        owpKey?.DeleteValue(extProgId, throwOnMissingValue: false);
                     }
                 }
             }

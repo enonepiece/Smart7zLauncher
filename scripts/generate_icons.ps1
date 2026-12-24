@@ -1,15 +1,17 @@
 <#
 .SYNOPSIS
-    Generates a modern Windows 11 Fluent multi-resolution Smart7zLauncher icon (.ico)
-    and updates Sparse Package PNG assets.
+    Generates modern Windows 11 Fluent multi-resolution icons (.ico) for
+    Smart7zLauncher and each supported archive format (ZIP, 7Z, RAR, TAR, GZ,
+    XZ, BZ2, ISO, 001), and updates Sparse Package PNG assets.
 #>
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
 $RootDir = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $LauncherAssetsDir = Join-Path $RootDir 'src\Launcher\Assets'
+$FormatIconsDir = Join-Path $LauncherAssetsDir 'Icons'
 $PackageAssetsDir = Join-Path $RootDir 'packaging\Assets'
-New-Item -ItemType Directory -Force -Path $LauncherAssetsDir, $PackageAssetsDir | Out-Null
+New-Item -ItemType Directory -Force -Path $LauncherAssetsDir, $FormatIconsDir, $PackageAssetsDir | Out-Null
 
 function New-RoundedRectPath([float]$x, [float]$y, [float]$w, [float]$h, [float]$r) {
     $path = New-Object System.Drawing.Drawing2D.GraphicsPath
@@ -28,7 +30,16 @@ function New-RoundedRectPath([float]$x, [float]$y, [float]$w, [float]$h, [float]
     return $path
 }
 
-function Render-FluentArchiveBitmap([int]$size) {
+function Render-FluentArchiveBitmap(
+    [int]$size,
+    [string]$label,
+    [System.Drawing.Color]$cTop,
+    [System.Drawing.Color]$cMid,
+    [System.Drawing.Color]$cBot,
+    [System.Drawing.Color]$badgeTop,
+    [System.Drawing.Color]$badgeBot,
+    [System.Drawing.Color]$badgeBorder
+) {
     $bmp = New-Object System.Drawing.Bitmap($size, $size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
@@ -42,12 +53,12 @@ function Render-FluentArchiveBitmap([int]$size) {
     # Soft drop shadow
     if ($size -ge 24) {
         $shadowPath = New-RoundedRectPath (24 * $s) (30 * $s) (208 * $s) (208 * $s) (46 * $s)
-        $shadowBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(46, 10, 28, 64))
+        $shadowBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(46, 10, 20, 40))
         $g.FillPath($shadowBrush, $shadowPath)
         $shadowBrush.Dispose(); $shadowPath.Dispose()
     }
 
-    # Main rounded squircle body with sapphire-to-deep-blue gradient
+    # Main rounded squircle body with 3-stop gradient
     $bodyX = 24 * $s
     $bodyY = 20 * $s
     $bodyW = 208 * $s
@@ -58,15 +69,11 @@ function Render-FluentArchiveBitmap([int]$size) {
     $gradBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
         [System.Drawing.PointF]::new($bodyX, $bodyY),
         [System.Drawing.PointF]::new($bodyX + $bodyW, $bodyY + $bodyH),
-        [System.Drawing.Color]::FromArgb(255, 59, 147, 255),
-        [System.Drawing.Color]::FromArgb(255, 14, 67, 160)
+        $cTop,
+        $cBot
     )
     $blend = New-Object System.Drawing.Drawing2D.ColorBlend
-    $blend.Colors = @(
-        [System.Drawing.Color]::FromArgb(255, 62, 152, 255),
-        [System.Drawing.Color]::FromArgb(255, 27, 102, 216),
-        [System.Drawing.Color]::FromArgb(255, 13, 62, 148)
-    )
+    $blend.Colors = @($cTop, $cMid, $cBot)
     $blend.Positions = @(0.0, 0.52, 1.0)
     $gradBrush.InterpolationColors = $blend
     $g.FillPath($gradBrush, $bodyPath)
@@ -91,19 +98,18 @@ function Render-FluentArchiveBitmap([int]$size) {
     $borderPen.Dispose()
     $bodyPath.Dispose()
 
-    # Zipper track (centered left-of-badge)
-    $zipCenterX = 112 * $s
+    # Zipper track (centered slightly left for balanced badge composition)
+    $zipCenterX = 104 * $s
     $trackW = [Math]::Max(1.5, 6 * $s)
-    $trackBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(95, 7, 32, 82))
-    $g.FillRectangle($trackBrush, $zipCenterX - ($trackW / 2), 20 * $s, $trackW, 186 * $s)
+    $trackBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(88, 0, 0, 0))
+    $g.FillRectangle($trackBrush, $zipCenterX - ($trackW / 2), 20 * $s, $trackW, 184 * $s)
     $trackBrush.Dispose()
 
     # Metallic silver zipper teeth
     $toothW = 16 * $s
     $toothH = [Math]::Max(1.2, 8.5 * $s)
-    $toothStep = 14.5 * $s
-    $toothLight = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(245, 232, 240, 252))
-    $toothShade = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(220, 178, 198, 224))
+    $toothLight = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(245, 238, 242, 248))
+    $toothShade = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(215, 196, 206, 220))
     $numTeeth = if ($size -le 20) { 6 } else { 8 }
     for ($i = 0; $i -lt $numTeeth; $i++) {
         $ty = (28 + $i * 15) * $s
@@ -121,7 +127,7 @@ function Render-FluentArchiveBitmap([int]$size) {
     $sliderW = 30 * $s
     $sliderH = 26 * $s
     $sliderX = $zipCenterX - ($sliderW / 2)
-    $sliderY = 140 * $s
+    $sliderY = 138 * $s
     $sliderPath = New-RoundedRectPath $sliderX $sliderY $sliderW $sliderH (6 * $s)
     $sliderBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
         [System.Drawing.PointF]::new($sliderX, $sliderY),
@@ -145,22 +151,23 @@ function Render-FluentArchiveBitmap([int]$size) {
     # Hole cutout inside pull tab
     if ($size -ge 24) {
         $holePath = New-RoundedRectPath ($zipCenterX - 5 * $s) ($pullY + 21 * $s) (10 * $s) (12 * $s) (4 * $s)
-        $holeBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(230, 18, 72, 165))
+        $holeBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(225, $cBot.R, $cBot.G, $cBot.B))
         $g.FillPath($holeBrush, $holePath)
         $holeBrush.Dispose(); $holePath.Dispose()
     }
 
-    # Bottom-right modern "7Z" badge pill (rendered at >= 20px for crisp legibility)
+    # Bottom-right modern format badge pill (rendered at >= 20px for crisp legibility)
     if ($size -ge 20) {
-        $badgeW = 104 * $s
-        $badgeH = 56 * $s
-        $badgeX = 138 * $s
+        $isLong = $label.Length -ge 3
+        $badgeW = if ($isLong) { 126 * $s } else { 104 * $s }
+        $badgeH = 58 * $s
+        $badgeX = if ($isLong) { 118 * $s } else { 138 * $s }
         $badgeY = 176 * $s
         $badgeR = 16 * $s
 
         # Badge shadow
-        $bShadow = New-RoundedRectPath ($badgeX) ($badgeY + 4 * $s) $badgeW $badgeH $badgeR
-        $bShadowBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(75, 5, 22, 56))
+        $bShadow = New-RoundedRectPath $badgeX ($badgeY + 4 * $s) $badgeW $badgeH $badgeR
+        $bShadowBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(80, 0, 0, 0))
         $g.FillPath($bShadowBrush, $bShadow)
         $bShadowBrush.Dispose(); $bShadow.Dispose()
 
@@ -168,21 +175,22 @@ function Render-FluentArchiveBitmap([int]$size) {
         $badgeBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
             [System.Drawing.PointF]::new($badgeX, $badgeY),
             [System.Drawing.PointF]::new($badgeX + $badgeW, $badgeY + $badgeH),
-            [System.Drawing.Color]::FromArgb(255, 16, 46, 108),
-            [System.Drawing.Color]::FromArgb(255, 9, 30, 74)
+            $badgeTop,
+            $badgeBot
         )
         $g.FillPath($badgeBrush, $badgePath)
-        $badgePen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(200, 147, 197, 253), [Math]::Max(1.0, 2.5 * $s))
+        $badgePen = New-Object System.Drawing.Pen($badgeBorder, [Math]::Max(1.0, 2.5 * $s))
         $g.DrawPath($badgePen, $badgePath)
         $badgePen.Dispose(); $badgeBrush.Dispose(); $badgePath.Dispose()
 
-        $fontSize = [float](36 * $s)
+        $fontSize = [float]($(if ($isLong) { 33 } else { 37 }) * $s)
         $font = New-Object System.Drawing.Font('Segoe UI', $fontSize, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
         $sf = New-Object System.Drawing.StringFormat
         $sf.Alignment = [System.Drawing.StringAlignment]::Center
         $sf.LineAlignment = [System.Drawing.StringAlignment]::Center
-        $textRect = [System.Drawing.RectangleF]::new($badgeX, $badgeY - 1 * $s, $badgeW, $badgeH + 2 * $s)
-        $g.DrawString('7Z', $font, [System.Drawing.Brushes]::White, $textRect, $sf)
+        $sf.FormatFlags = [System.Drawing.StringFormatFlags]::NoWrap
+        $textRect = [System.Drawing.RectangleF]::new($badgeX - 1 * $s, $badgeY - 1 * $s, $badgeW + 2 * $s, $badgeH + 2 * $s)
+        $g.DrawString($label, $font, [System.Drawing.Brushes]::White, $textRect, $sf)
         $sf.Dispose(); $font.Dispose()
     }
 
@@ -190,10 +198,14 @@ function Render-FluentArchiveBitmap([int]$size) {
     return $bmp
 }
 
-function Write-MultiResIco([string]$outPath, [int[]]$sizes) {
+function Write-MultiResIco([string]$outPath, [int[]]$sizes, [hashtable]$theme) {
     $pngBlobs = New-Object System.Collections.Generic.List[byte[]]
     foreach ($sz in $sizes) {
-        $bmp = Render-FluentArchiveBitmap $sz
+        $bmp = Render-FluentArchiveBitmap `
+            -size $sz `
+            -label $theme.Label `
+            -cTop $theme.Top -cMid $theme.Mid -cBot $theme.Bot `
+            -badgeTop $theme.BadgeTop -badgeBot $theme.BadgeBot -badgeBorder $theme.BadgeBorder
         $ms = New-Object System.IO.MemoryStream
         $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
         $pngBlobs.Add($ms.ToArray())
@@ -234,21 +246,49 @@ function Write-MultiResIco([string]$outPath, [int[]]$sizes) {
     $fs.Dispose()
 }
 
-# 1. Generate multi-resolution ICO for Smart7zLauncher.exe
-$icoPath = Join-Path $LauncherAssetsDir 'Smart7zLauncher.ico'
-Write-MultiResIco $icoPath @(16, 24, 32, 48, 64, 128, 256)
+function C([int]$a, [int]$r, [int]$g, [int]$b) {
+    return [System.Drawing.Color]::FromArgb($a, $r, $g, $b)
+}
 
-# 2. Generate Sparse Package PNG assets
+$formats = @(
+    @{ Ext = '7z';  Label = '7Z';  Top = (C 255 62 152 255);  Mid = (C 255 27 102 216);  Bot = (C 255 13 62 148);  BadgeTop = (C 255 16 46 108);  BadgeBot = (C 255 9 30 74);    BadgeBorder = (C 210 147 197 253) },
+    @{ Ext = 'zip'; Label = 'ZIP'; Top = (C 255 52 211 153);  Mid = (C 255 16 163 116);  Bot = (C 255 6 95 70);    BadgeTop = (C 255 6 78 59);    BadgeBot = (C 255 4 47 46);    BadgeBorder = (C 210 110 231 183) },
+    @{ Ext = 'rar'; Label = 'RAR'; Top = (C 255 167 139 250); Mid = (C 255 124 58 237);  Bot = (C 255 76 29 149);  BadgeTop = (C 255 64 24 128);  BadgeBot = (C 255 40 16 84);   BadgeBorder = (C 210 216 180 254) },
+    @{ Ext = 'tar'; Label = 'TAR'; Top = (C 255 251 191 36);  Mid = (C 255 217 119 6);   Bot = (C 255 146 64 14);  BadgeTop = (C 255 120 53 15);  BadgeBot = (C 255 69 26 3);    BadgeBorder = (C 210 253 230 138) },
+    @{ Ext = 'gz';  Label = 'GZ';  Top = (C 255 34 211 238);  Mid = (C 255 8 145 178);   Bot = (C 255 14 78 106);  BadgeTop = (C 255 12 74 96);   BadgeBot = (C 255 8 47 64);    BadgeBorder = (C 210 165 243 252) },
+    @{ Ext = 'xz';  Label = 'XZ';  Top = (C 255 129 140 248); Mid = (C 255 79 70 229);   Bot = (C 255 49 46 129);  BadgeTop = (C 255 42 38 112);  BadgeBot = (C 255 26 24 72);   BadgeBorder = (C 210 199 210 254) },
+    @{ Ext = 'bz2'; Label = 'BZ2'; Top = (C 255 251 113 133); Mid = (C 255 225 29 72);   Bot = (C 255 136 19 55);  BadgeTop = (C 255 112 16 48);  BadgeBot = (C 255 68 10 30);   BadgeBorder = (C 210 254 205 211) },
+    @{ Ext = 'iso'; Label = 'ISO'; Top = (C 255 148 163 184); Mid = (C 255 71 85 105);   Bot = (C 255 30 41 59);   BadgeTop = (C 255 30 41 59);   BadgeBot = (C 255 15 23 42);   BadgeBorder = (C 210 203 213 225) },
+    @{ Ext = '001'; Label = '001'; Top = (C 255 251 146 60);  Mid = (C 255 234 88 12);   Bot = (C 255 154 52 18);  BadgeTop = (C 255 124 45 18);  BadgeBot = (C 255 67 20 7);    BadgeBorder = (C 210 254 215 170) }
+)
+
+$icoSizes = @(16, 24, 32, 48, 64, 128, 256)
+
+# 1. Generate main Smart7zLauncher.ico (7Z sapphire theme)
+$mainTheme = $formats[0]
+$icoPath = Join-Path $LauncherAssetsDir 'Smart7zLauncher.ico'
+Write-MultiResIco $icoPath $icoSizes $mainTheme
+
+# 2. Generate per-format ICO files for Windows File Explorer associations
+foreach ($fmt in $formats) {
+    $outIco = Join-Path $FormatIconsDir "$($fmt.Ext).ico"
+    Write-MultiResIco $outIco $icoSizes $fmt
+}
+
+# 3. Generate Sparse Package PNG assets
 foreach ($entry in @(
     @{ Name = 'StoreLogo.png'; Size = 50 },
     @{ Name = 'Square44x44Logo.png'; Size = 44 },
     @{ Name = 'Square150x150Logo.png'; Size = 150 }
 )) {
-    $bmp = Render-FluentArchiveBitmap $entry.Size
+    $bmp = Render-FluentArchiveBitmap `
+        -size $entry.Size `
+        -label $mainTheme.Label `
+        -cTop $mainTheme.Top -cMid $mainTheme.Mid -cBot $mainTheme.Bot `
+        -badgeTop $mainTheme.BadgeTop -badgeBot $mainTheme.BadgeBot -badgeBorder $mainTheme.BadgeBorder
     $outFile = Join-Path $PackageAssetsDir $entry.Name
     $bmp.Save($outFile, [System.Drawing.Imaging.ImageFormat]::Png)
     $bmp.Dispose()
 }
 
-Write-Host 'Generated icons successfully:' -ForegroundColor Green
-Get-Item $icoPath, (Join-Path $PackageAssetsDir '*.png') | Select-Object Name, Length, FullName
+Write-Host "Generated main icon, $($formats.Count) format icons, and 3 package PNG assets successfully." -ForegroundColor Green

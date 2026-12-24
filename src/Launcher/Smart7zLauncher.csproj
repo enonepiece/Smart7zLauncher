@@ -27,6 +27,7 @@
     <EmbeddedResource Include="..\..\packaging\Assets\StoreLogo.png" LogicalName="Smart7zLauncher.Packaging.Assets.StoreLogo.png" />
     <EmbeddedResource Include="..\..\packaging\Assets\Square44x44Logo.png" LogicalName="Smart7zLauncher.Packaging.Assets.Square44x44Logo.png" />
     <EmbeddedResource Include="..\..\packaging\Assets\Square150x150Logo.png" LogicalName="Smart7zLauncher.Packaging.Assets.Square150x150Logo.png" />
+    <EmbeddedResource Include="Assets\Icons\*.ico" LogicalName="Smart7zLauncher.Assets.Icons.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>
