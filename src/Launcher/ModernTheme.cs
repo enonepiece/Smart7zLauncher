@@ -1,0 +1,639 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace Smart7zLauncher
+{
+    internal static class ModernTheme
+    {
+        public static bool IsDarkMode { get; private set; }
+
+        // Dynamic Windows 11 Fluent Palette (Light / Dark)
+        public static Color Surface { get; private set; } = Color.FromArgb(255, 255, 255);
+        public static Color SurfaceAlt { get; private set; } = Color.FromArgb(246, 248, 251);
+        public static Color SidebarBg { get; private set; } = Color.FromArgb(250, 251, 253);
+        public static Color Border { get; private set; } = Color.FromArgb(227, 232, 240);
+        public static Color Accent { get; private set; } = Color.FromArgb(30, 111, 217);
+        public static Color AccentHover { get; private set; } = Color.FromArgb(24, 96, 192);
+        public static Color AccentSoft { get; private set; } = Color.FromArgb(235, 243, 255);
+        public static Color AccentPressed { get; private set; } = Color.FromArgb(214, 231, 255);
+        public static Color AccentChecked { get; private set; } = Color.FromArgb(220, 235, 255);
+        public static Color TextPrimary { get; private set; } = Color.FromArgb(26, 32, 44);
+        public static Color TextSecondary { get; private set; } = Color.FromArgb(90, 101, 119);
+        public static Color TextMuted { get; private set; } = Color.FromArgb(132, 144, 163);
+        public static Color WarningBg { get; private set; } = Color.FromArgb(255, 247, 230);
+        public static Color WarningBorder { get; private set; } = Color.FromArgb(243, 209, 138);
+        public static Color WarningText { get; private set; } = Color.FromArgb(138, 90, 0);
+
+        private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        private const int DWMWA_BORDER_COLOR = 34;
+        private const int DWMWA_CAPTION_COLOR = 35;
+        private const int DWMWA_TEXT_COLOR = 36;
+        private const int EM_SETCUEBANNER = 0x1501;
+
+        [DllImport("dwmapi.dll", PreserveSig = true)]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
+
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+        private static extern int SetWindowTheme(IntPtr hWnd, string pszSubAppName, string pszSubIdList);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, string lParam);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool DestroyIcon(IntPtr hIcon);
+
+        public static void ApplyThemeMode(string mode)
+        {
+            bool dark;
+            if (string.Equals(mode, "Dark", StringComparison.OrdinalIgnoreCase))
+                dark = true;
+            else if (string.Equals(mode, "Light", StringComparison.OrdinalIgnoreCase))
+                dark = false;
+            else
+                dark = DetectSystemDarkMode();
+
+            IsDarkMode = dark;
+            if (dark)
+            {
+                Surface = Color.FromArgb(32, 32, 32);
+                SurfaceAlt = Color.FromArgb(43, 43, 43);
+                SidebarBg = Color.FromArgb(28, 28, 28);
+                Border = Color.FromArgb(58, 58, 58);
+                Accent = Color.FromArgb(59, 147, 255);
+                AccentHover = Color.FromArgb(84, 163, 255);
+                AccentSoft = Color.FromArgb(44, 62, 84);
+                AccentPressed = Color.FromArgb(52, 76, 106);
+                AccentChecked = Color.FromArgb(46, 70, 98);
+                TextPrimary = Color.FromArgb(243, 244, 246);
+                TextSecondary = Color.FromArgb(184, 192, 204);
+                TextMuted = Color.FromArgb(136, 144, 158);
+                WarningBg = Color.FromArgb(62, 48, 20);
+                WarningBorder = Color.FromArgb(128, 92, 26);
+                WarningText = Color.FromArgb(255, 214, 130);
+            }
+            else
+            {
+                Surface = Color.FromArgb(255, 255, 255);
+                SurfaceAlt = Color.FromArgb(246, 248, 251);
+                SidebarBg = Color.FromArgb(250, 251, 253);
+                Border = Color.FromArgb(227, 232, 240);
+                Accent = Color.FromArgb(30, 111, 217);
+                AccentHover = Color.FromArgb(24, 96, 192);
+                AccentSoft = Color.FromArgb(235, 243, 255);
+                AccentPressed = Color.FromArgb(214, 231, 255);
+                AccentChecked = Color.FromArgb(220, 235, 255);
+                TextPrimary = Color.FromArgb(26, 32, 44);
+                TextSecondary = Color.FromArgb(90, 101, 119);
+                TextMuted = Color.FromArgb(132, 144, 163);
+                WarningBg = Color.FromArgb(255, 247, 230);
+                WarningBorder = Color.FromArgb(243, 209, 138);
+                WarningText = Color.FromArgb(138, 90, 0);
+            }
+        }
+
+        private static bool DetectSystemDarkMode()
+        {
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", false))
+                {
+                    object val = key?.GetValue("AppsUseLightTheme");
+                    if (val is int i)
+                        return i == 0;
+                }
+            }
+            catch
+            {
+            }
+            return false;
+        }
+
+        public static void ApplyModernTitleBar(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero)
+                return;
+
+            try
+            {
+                int darkFlag = IsDarkMode ? 1 : 0;
+                DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkFlag, sizeof(int));
+
+                int captionColor = ColorTranslator.ToWin32(Surface);
+                int textColor = ColorTranslator.ToWin32(TextPrimary);
+                int borderColor = ColorTranslator.ToWin32(Border);
+
+                DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, ref captionColor, sizeof(int));
+                DwmSetWindowAttribute(hwnd, DWMWA_TEXT_COLOR, ref textColor, sizeof(int));
+                DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, ref borderColor, sizeof(int));
+            }
+            catch
+            {
+            }
+        }
+
+        public static void ApplyControlExplorerTheme(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero)
+                return;
+
+            try
+            {
+                SetWindowTheme(hwnd, IsDarkMode ? "DarkMode_Explorer" : "Explorer", null);
+            }
+            catch
+            {
+            }
+        }
+
+        public static void SetPlaceholderText(TextBox textBox, string placeholder)
+        {
+            if (textBox == null || !textBox.IsHandleCreated)
+                return;
+
+            try
+            {
+                SendMessage(textBox.Handle, EM_SETCUEBANNER, IntPtr.Zero, placeholder ?? string.Empty);
+            }
+            catch
+            {
+            }
+        }
+
+        public static GraphicsPath CreateRoundedRect(Rectangle rect, int radius)
+        {
+            var path = new GraphicsPath();
+            int d = radius * 2;
+            if (d > rect.Width) d = rect.Width;
+            if (d > rect.Height) d = rect.Height;
+
+            if (d <= 0)
+            {
+                path.AddRectangle(rect);
+                return path;
+            }
+
+            path.AddArc(rect.X, rect.Y, d, d, 180, 90);
+            path.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
+            path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
+            path.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        public static Icon CreateAppIcon()
+        {
+            using (var bmp = new Bitmap(32, 32))
+            {
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                    using (var bg = CreateRoundedRect(new Rectangle(1, 1, 30, 30), 6))
+                    using (var brush = new LinearGradientBrush(new Rectangle(0, 0, 32, 32), Color.FromArgb(46, 134, 242), Color.FromArgb(20, 90, 190), 45f))
+                    {
+                        g.FillPath(brush, bg);
+                    }
+                    using (var pen = new Pen(Color.FromArgb(90, 255, 255, 255), 1.2f))
+                    using (var inner = CreateRoundedRect(new Rectangle(5, 5, 22, 22), 4))
+                    {
+                        g.DrawPath(pen, inner);
+                    }
+                    using (var font = new Font("Segoe UI", 12.5f, FontStyle.Bold, GraphicsUnit.Pixel))
+                    using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                    {
+                        g.DrawString("7z", font, Brushes.White, new RectangleF(0, 0, 32, 32), sf);
+                    }
+                }
+
+                IntPtr hIcon = bmp.GetHicon();
+                try
+                {
+                    using (var tempIcon = Icon.FromHandle(hIcon))
+                    {
+                        return (Icon)tempIcon.Clone();
+                    }
+                }
+                finally
+                {
+                    DestroyIcon(hIcon);
+                }
+            }
+        }
+
+        public static Bitmap CreateToolbarIcon(string kind, Color color, int size = 20)
+        {
+            var bmp = new Bitmap(size, size);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                float s = size / 20f;
+                using (var pen = new Pen(color, 1.6f * s) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
+                using (var brush = new SolidBrush(color))
+                {
+                    switch (kind)
+                    {
+                        case "open":
+                            g.DrawLines(pen, new[]
+                            {
+                                new PointF(2.5f * s, 6 * s),
+                                new PointF(7.5f * s, 6 * s),
+                                new PointF(9.5f * s, 8 * s),
+                                new PointF(17.5f * s, 8 * s),
+                                new PointF(17.5f * s, 16 * s),
+                                new PointF(2.5f * s, 16 * s),
+                                new PointF(2.5f * s, 6 * s)
+                            });
+                            break;
+
+                        case "smart":
+                            g.DrawLine(pen, 10 * s, 3 * s, 10 * s, 12.5f * s);
+                            g.DrawLines(pen, new[] { new PointF(6.5f * s, 9.5f * s), new PointF(10 * s, 13 * s), new PointF(13.5f * s, 9.5f * s) });
+                            g.DrawLines(pen, new[] { new PointF(3.5f * s, 13.5f * s), new PointF(3.5f * s, 16.5f * s), new PointF(16.5f * s, 16.5f * s), new PointF(16.5f * s, 13.5f * s) });
+                            break;
+
+                        case "extract":
+                            g.DrawRectangle(pen, 3.5f * s, 3.5f * s, 13 * s, 9 * s);
+                            g.DrawLine(pen, 10 * s, 8.5f * s, 10 * s, 16.5f * s);
+                            g.DrawLines(pen, new[] { new PointF(7 * s, 13.5f * s), new PointF(10 * s, 16.5f * s), new PointF(13 * s, 13.5f * s) });
+                            break;
+
+                        case "extract_sel":
+                            g.DrawRectangle(pen, 3 * s, 4 * s, 10 * s, 10 * s);
+                            g.DrawLines(pen, new[] { new PointF(5.5f * s, 9 * s), new PointF(7.5f * s, 11 * s), new PointF(11 * s, 7 * s) });
+                            g.DrawLine(pen, 15.5f * s, 8 * s, 15.5f * s, 16.5f * s);
+                            g.DrawLines(pen, new[] { new PointF(13 * s, 14 * s), new PointF(15.5f * s, 16.5f * s), new PointF(18 * s, 14 * s) });
+                            break;
+
+                        case "test":
+                            g.DrawLines(pen, new[]
+                            {
+                                new PointF(10 * s, 2.5f * s),
+                                new PointF(16.5f * s, 5 * s),
+                                new PointF(16.5f * s, 10.5f * s),
+                                new PointF(10 * s, 17.5f * s),
+                                new PointF(3.5f * s, 10.5f * s),
+                                new PointF(3.5f * s, 5 * s),
+                                new PointF(10 * s, 2.5f * s)
+                            });
+                            g.DrawLines(pen, new[] { new PointF(7 * s, 10 * s), new PointF(9.2f * s, 12.2f * s), new PointF(13.2f * s, 7.8f * s) });
+                            break;
+
+                        case "password":
+                            g.DrawRectangle(pen, 4.5f * s, 9 * s, 11 * s, 8 * s);
+                            g.DrawArc(pen, 6.5f * s, 3.5f * s, 7 * s, 10 * s, 180, 180);
+                            g.FillEllipse(brush, 9 * s, 12 * s, 2 * s, 2.4f * s);
+                            break;
+
+                        case "preview":
+                            g.DrawRectangle(pen, 2.5f * s, 3.5f * s, 15 * s, 13 * s);
+                            g.DrawLine(pen, 11.5f * s, 3.5f * s, 11.5f * s, 16.5f * s);
+                            using (var soft = new SolidBrush(Color.FromArgb(70, color)))
+                            {
+                                g.FillRectangle(soft, 11.8f * s, 3.8f * s, 5.4f * s, 12.4f * s);
+                            }
+                            break;
+
+                        case "assoc":
+                            g.DrawArc(pen, 2.5f * s, 7.5f * s, 8 * s, 6.5f * s, 110, 200);
+                            g.DrawArc(pen, 9.5f * s, 6 * s, 8 * s, 6.5f * s, 290, 200);
+                            g.DrawLine(pen, 7.5f * s, 10.2f * s, 12.5f * s, 9.8f * s);
+                            break;
+
+                        case "options":
+                            using (var knobFill = new SolidBrush(Surface))
+                            {
+                                g.DrawLine(pen, 3 * s, 5.5f * s, 17 * s, 5.5f * s);
+                                g.DrawLine(pen, 3 * s, 10 * s, 17 * s, 10 * s);
+                                g.DrawLine(pen, 3 * s, 14.5f * s, 17 * s, 14.5f * s);
+                                g.FillEllipse(knobFill, 5.5f * s, 3.5f * s, 4 * s, 4 * s);
+                                g.DrawEllipse(pen, 5.5f * s, 3.5f * s, 4 * s, 4 * s);
+                                g.FillEllipse(knobFill, 11.5f * s, 8 * s, 4 * s, 4 * s);
+                                g.DrawEllipse(pen, 11.5f * s, 8 * s, 4 * s, 4 * s);
+                                g.FillEllipse(knobFill, 7 * s, 12.5f * s, 4 * s, 4 * s);
+                                g.DrawEllipse(pen, 7 * s, 12.5f * s, 4 * s, 4 * s);
+                            }
+                            break;
+
+                        case "encoding":
+                            g.DrawEllipse(pen, 3 * s, 3 * s, 14 * s, 14 * s);
+                            g.DrawLine(pen, 3 * s, 10 * s, 17 * s, 10 * s);
+                            g.DrawEllipse(pen, 7 * s, 3 * s, 6 * s, 14 * s);
+                            break;
+
+                        case "up":
+                            g.DrawLine(pen, 10 * s, 16 * s, 10 * s, 4.5f * s);
+                            g.DrawLines(pen, new[] { new PointF(5.5f * s, 9 * s), new PointF(10 * s, 4.2f * s), new PointF(14.5f * s, 9 * s) });
+                            break;
+
+                        case "external":
+                            g.DrawLines(pen, new[]
+                            {
+                                new PointF(9 * s, 4 * s),
+                                new PointF(4 * s, 4 * s),
+                                new PointF(4 * s, 16 * s),
+                                new PointF(16 * s, 16 * s),
+                                new PointF(16 * s, 11 * s)
+                            });
+                            g.DrawLine(pen, 10 * s, 10 * s, 16.5f * s, 3.5f * s);
+                            g.DrawLines(pen, new[] { new PointF(12 * s, 3.5f * s), new PointF(16.5f * s, 3.5f * s), new PointF(16.5f * s, 8 * s) });
+                            break;
+
+                        case "compress":
+                            g.DrawRectangle(pen, 3 * s, 4 * s, 14 * s, 12.5f * s);
+                            g.DrawLine(pen, 3 * s, 8 * s, 17 * s, 8 * s);
+                            g.DrawLine(pen, 10 * s, 10.2f * s, 10 * s, 14.4f * s);
+                            g.DrawLine(pen, 7.9f * s, 12.3f * s, 12.1f * s, 12.3f * s);
+                            break;
+
+                        case "copy":
+                            g.DrawRectangle(pen, 6.5f * s, 6.5f * s, 9.5f * s, 10.5f * s);
+                            g.DrawLines(pen, new[]
+                            {
+                                new PointF(12.5f * s, 6.5f * s),
+                                new PointF(12.5f * s, 3.5f * s),
+                                new PointF(4 * s, 3.5f * s),
+                                new PointF(4 * s, 13.5f * s),
+                                new PointF(6.5f * s, 13.5f * s)
+                            });
+                            break;
+                    }
+                }
+            }
+            return bmp;
+        }
+
+        public static Bitmap CreateFileTypeIcon(string kind, int size = 18)
+        {
+            var bmp = new Bitmap(size, size);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                float s = size / 18f;
+
+                switch (kind)
+                {
+                    case "archive":
+                        using (var path = CreateRoundedRect(new Rectangle(1, 1, size - 2, size - 2), 3))
+                        using (var brush = new SolidBrush(Accent))
+                        {
+                            g.FillPath(brush, path);
+                        }
+                        using (var font = new Font("Segoe UI", 7.2f * s, FontStyle.Bold, GraphicsUnit.Pixel))
+                        using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                        {
+                            g.DrawString("7z", font, Brushes.White, new RectangleF(0, 0, size, size), sf);
+                        }
+                        break;
+
+                    case "folder":
+                        using (var tab = new SolidBrush(Color.FromArgb(229, 169, 44)))
+                        using (var body = new SolidBrush(Color.FromArgb(250, 206, 82)))
+                        using (var border = new Pen(Color.FromArgb(199, 144, 30), 1f))
+                        {
+                            g.FillRectangle(tab, 1.5f * s, 3 * s, 6.5f * s, 3.5f * s);
+                            using (var rectPath = CreateRoundedRect(new Rectangle((int)(1.5f * s), (int)(5.5f * s), (int)(15 * s), (int)(10 * s)), 2))
+                            {
+                                g.FillPath(body, rectPath);
+                                g.DrawPath(border, rectPath);
+                            }
+                        }
+                        break;
+
+                    case "image":
+                        using (var fill = new SolidBrush(Color.FromArgb(236, 248, 255)))
+                        using (var pen = new Pen(Color.FromArgb(40, 140, 210), 1.2f))
+                        using (var sun = new SolidBrush(Color.FromArgb(245, 175, 45)))
+                        using (var mtn = new SolidBrush(Color.FromArgb(65, 165, 125)))
+                        {
+                            var r = new Rectangle((int)(2 * s), (int)(2 * s), (int)(14 * s), (int)(14 * s));
+                            g.FillRectangle(fill, r);
+                            g.FillEllipse(sun, 10.5f * s, 4.5f * s, 3.2f * s, 3.2f * s);
+                            g.FillPolygon(mtn, new[]
+                            {
+                                new PointF(2.5f * s, 15 * s),
+                                new PointF(7 * s, 9 * s),
+                                new PointF(10.5f * s, 12.5f * s),
+                                new PointF(12.5f * s, 10.5f * s),
+                                new PointF(15.5f * s, 15 * s)
+                            });
+                            g.DrawRectangle(pen, r);
+                        }
+                        break;
+
+                    case "text":
+                        using (var pen = new Pen(Color.FromArgb(72, 118, 178), 1.2f))
+                        using (var linePen = new Pen(Color.FromArgb(135, 158, 188), 1.2f))
+                        {
+                            g.FillRectangle(Brushes.White, 3 * s, 1.5f * s, 12 * s, 15 * s);
+                            g.DrawRectangle(pen, 3 * s, 1.5f * s, 12 * s, 15 * s);
+                            g.DrawLine(linePen, 5.5f * s, 5.5f * s, 12.5f * s, 5.5f * s);
+                            g.DrawLine(linePen, 5.5f * s, 8.8f * s, 12.5f * s, 8.8f * s);
+                            g.DrawLine(linePen, 5.5f * s, 12.1f * s, 10 * s, 12.1f * s);
+                        }
+                        break;
+
+                    case "locked":
+                        using (var pen = new Pen(Color.FromArgb(209, 125, 25), 1.3f))
+                        using (var fill = new SolidBrush(Color.FromArgb(255, 245, 224)))
+                        {
+                            g.FillRectangle(fill, 4 * s, 8 * s, 10 * s, 8 * s);
+                            g.DrawRectangle(pen, 4 * s, 8 * s, 10 * s, 8 * s);
+                            g.DrawArc(pen, 6 * s, 2.5f * s, 6 * s, 9 * s, 180, 180);
+                        }
+                        break;
+
+                    default:
+                        using (var pen = new Pen(Color.FromArgb(148, 160, 178), 1.2f))
+                        {
+                            g.FillRectangle(Brushes.White, 3 * s, 1.5f * s, 12 * s, 15 * s);
+                            g.DrawRectangle(pen, 3 * s, 1.5f * s, 12 * s, 15 * s);
+                        }
+                        break;
+                }
+            }
+            return bmp;
+        }
+    }
+
+    internal sealed class FluentToolStripRenderer : ToolStripProfessionalRenderer
+    {
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+        {
+            using (var brush = new SolidBrush(ModernTheme.Surface))
+            {
+                e.Graphics.FillRectangle(brush, e.AffectedBounds);
+            }
+        }
+
+        protected override void OnRenderImageMargin(ToolStripRenderEventArgs e)
+        {
+            using (var brush = new SolidBrush(ModernTheme.Surface))
+            {
+                e.Graphics.FillRectangle(brush, e.AffectedBounds);
+            }
+        }
+
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            using (var pen = new Pen(ModernTheme.Border, 1f))
+            {
+                if (e.ToolStrip is ToolStripDropDownMenu)
+                {
+                    e.Graphics.DrawRectangle(pen, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+                }
+                else
+                {
+                    int y = e.ToolStrip.Height - 1;
+                    e.Graphics.DrawLine(pen, 0, y, e.ToolStrip.Width, y);
+                }
+            }
+        }
+
+        protected override void OnRenderButtonBackground(ToolStripItemRenderEventArgs e)
+        {
+            var btn = e.Item as ToolStripButton;
+            if (btn == null)
+            {
+                base.OnRenderButtonBackground(e);
+                return;
+            }
+
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var rect = new Rectangle(1, 2, btn.Width - 3, btn.Height - 4);
+            bool isPrimary = string.Equals(btn.Tag as string, "primary", StringComparison.Ordinal);
+
+            if (isPrimary)
+            {
+                Color bg = !btn.Enabled
+                    ? Color.FromArgb(120, ModernTheme.Accent)
+                    : (btn.Pressed ? ModernTheme.AccentPressed : (btn.Selected ? ModernTheme.AccentHover : ModernTheme.Accent));
+                using (var path = ModernTheme.CreateRoundedRect(rect, 5))
+                using (var brush = new SolidBrush(bg))
+                {
+                    g.FillPath(brush, path);
+                }
+                return;
+            }
+
+            if (btn.Checked)
+            {
+                using (var path = ModernTheme.CreateRoundedRect(rect, 5))
+                using (var brush = new SolidBrush(ModernTheme.AccentChecked))
+                using (var pen = new Pen(Color.FromArgb(120, ModernTheme.Accent), 1f))
+                {
+                    g.FillPath(brush, path);
+                    g.DrawPath(pen, path);
+                }
+            }
+            else if (btn.Pressed)
+            {
+                using (var path = ModernTheme.CreateRoundedRect(rect, 5))
+                using (var brush = new SolidBrush(ModernTheme.AccentPressed))
+                {
+                    g.FillPath(brush, path);
+                }
+            }
+            else if (btn.Selected && btn.Enabled)
+            {
+                using (var path = ModernTheme.CreateRoundedRect(rect, 5))
+                using (var brush = new SolidBrush(ModernTheme.AccentSoft))
+                {
+                    g.FillPath(brush, path);
+                }
+            }
+        }
+
+        protected override void OnRenderDropDownButtonBackground(ToolStripItemRenderEventArgs e)
+        {
+            var btn = e.Item as ToolStripDropDownButton;
+            if (btn == null)
+            {
+                base.OnRenderDropDownButtonBackground(e);
+                return;
+            }
+
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var rect = new Rectangle(1, 2, btn.Width - 3, btn.Height - 4);
+
+            if (btn.Pressed)
+            {
+                using (var path = ModernTheme.CreateRoundedRect(rect, 5))
+                using (var brush = new SolidBrush(ModernTheme.AccentPressed))
+                {
+                    g.FillPath(brush, path);
+                }
+            }
+            else if (btn.Selected && btn.Enabled)
+            {
+                using (var path = ModernTheme.CreateRoundedRect(rect, 5))
+                using (var brush = new SolidBrush(ModernTheme.AccentSoft))
+                {
+                    g.FillPath(brush, path);
+                }
+            }
+        }
+
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            if (e.Item.Selected && e.Item.Enabled)
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                var rect = new Rectangle(4, 2, e.Item.Width - 8, e.Item.Height - 4);
+                using (var path = ModernTheme.CreateRoundedRect(rect, 4))
+                using (var brush = new SolidBrush(ModernTheme.AccentSoft))
+                {
+                    g.FillPath(brush, path);
+                }
+                return;
+            }
+
+            using (var brush = new SolidBrush(ModernTheme.Surface))
+            {
+                e.Graphics.FillRectangle(brush, new Rectangle(Point.Empty, e.Item.Size));
+            }
+        }
+
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            bool isPrimary = string.Equals(e.Item.Tag as string, "primary", StringComparison.Ordinal);
+            if (isPrimary)
+                e.TextColor = Color.White;
+            else if (!e.Item.Enabled)
+                e.TextColor = ModernTheme.TextMuted;
+            else
+                e.TextColor = ModernTheme.TextPrimary;
+
+            base.OnRenderItemText(e);
+        }
+
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+        {
+            e.ArrowColor = e.Item.Enabled ? ModernTheme.TextSecondary : ModernTheme.TextMuted;
+            base.OnRenderArrow(e);
+        }
+
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+        {
+            using (var pen = new Pen(ModernTheme.Border, 1f))
+            {
+                if (e.Vertical)
+                {
+                    int x = e.Item.Width / 2;
+                    e.Graphics.DrawLine(pen, x, 8, x, e.Item.Height - 8);
+                }
+                else
+                {
+                    int y = e.Item.Height / 2;
+                    e.Graphics.DrawLine(pen, 8, y, e.Item.Width - 8, y);
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,53 @@
+Windows Registry Editor Version 5.00
+
+; Fallback classic context menu registration for Windows 10 or users not using Sparse Package.
+; IMPORTANT: Replace the path below with the actual full path to dist\Smart7zLauncher.exe (escape backslashes as \\).
+
+[HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.zip\shell\Smart7zExtract]
+@="智慧解壓縮 (Smart7z)"
+"Icon"="imageres.dll,-165"
+
+[HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.zip\shell\Smart7zExtract\command]
+@="\"C:\\Path\\To\\Smart7zLauncher\\dist\\Smart7zLauncher.exe\" \"%1\""
+
+[HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.7z\shell\Smart7zExtract]
+@="智慧解壓縮 (Smart7z)"
+"Icon"="imageres.dll,-165"
+
+[HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.7z\shell\Smart7zExtract\command]
+@="\"C:\\Path\\To\\Smart7zLauncher\\dist\\Smart7zLauncher.exe\" \"%1\""
+
+[HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.rar\shell\Smart7zExtract]
+@="智慧解壓縮 (Smart7z)"
+"Icon"="imageres.dll,-165"
+
+[HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.rar\shell\Smart7zExtract\command]
+@="\"C:\\Path\\To\\Smart7zLauncher\\dist\\Smart7zLauncher.exe\" \"%1\""
+
+[HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.tar\shell\Smart7zExtract]
+@="智慧解壓縮 (Smart7z)"
+"Icon"="imageres.dll,-165"
+
+[HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.tar\shell\Smart7zExtract\command]
+@="\"C:\\Path\\To\\Smart7zLauncher\\dist\\Smart7zLauncher.exe\" \"%1\""
+
+[HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.gz\shell\Smart7zExtract]
+@="智慧解壓縮 (Smart7z)"
+"Icon"="imageres.dll,-165"
+
+[HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.gz\shell\Smart7zExtract\command]
+@="\"C:\\Path\\To\\Smart7zLauncher\\dist\\Smart7zLauncher.exe\" \"%1\""
+
+[HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.xz\shell\Smart7zExtract]
+@="智慧解壓縮 (Smart7z)"
+"Icon"="imageres.dll,-165"
+
+[HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.xz\shell\Smart7zExtract\command]
+@="\"C:\\Path\\To\\Smart7zLauncher\\dist\\Smart7zLauncher.exe\" \"%1\""
+
+[HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.iso\shell\Smart7zExtract]
+@="智慧解壓縮 (Smart7z)"
+"Icon"="imageres.dll,-165"
+
+[HKEY_CURRENT_USER\Software\Classes\SystemFileAssociations\.iso\shell\Smart7zExtract\command]
+@="\"C:\\Path\\To\\Smart7zLauncher\\dist\\Smart7zLauncher.exe\" \"%1\""

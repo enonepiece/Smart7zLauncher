@@ -1,0 +1,834 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace Smart7zLauncher
+{
+    /// <summary>
+    /// Modern Windows 11 Fluent progress dialog replacing legacy 7zG.exe UI.
+    /// Features real-time -bsp1 progress, Windows Taskbar progress (ITaskbarList3),
+    /// ETA estimation, Pause/Resume (NtSuspendProcess/NtResumeProcess), and cancellation.
+    /// </summary>
+    public sealed class ExtractionProgressDialog : Form
+    {
+        private static readonly Regex ProgressRegex = new Regex(@"^\s*(\d{1,3})%(?:\s+\d+)?(?:\s+-\s+(.+))?$", RegexOptions.Compiled);
+
+        [DllImport("ntdll.dll", PreserveSig = true)]
+        private static extern int NtSuspendProcess(IntPtr processHandle);
+
+        [DllImport("ntdll.dll", PreserveSig = true)]
+        private static extern int NtResumeProcess(IntPtr processHandle);
+
+        private enum TBPFLAG
+        {
+            TBPF_NOPROGRESS = 0x0,
+            TBPF_INDETERMINATE = 0x1,
+            TBPF_NORMAL = 0x2,
+            TBPF_ERROR = 0x4,
+            TBPF_PAUSED = 0x8
+        }
+
+        [ComImport]
+        [Guid("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF")]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface ITaskbarList3
+        {
+            [PreserveSig] void HrInit();
+            [PreserveSig] void AddTab(IntPtr hwnd);
+            [PreserveSig] void DeleteTab(IntPtr hwnd);
+            [PreserveSig] void ActivateTab(IntPtr hwnd);
+            [PreserveSig] void SetActiveAlt(IntPtr hwnd);
+            [PreserveSig] void MarkFullscreenWindow(IntPtr hwnd, [MarshalAs(UnmanagedType.Bool)] bool fFullscreen);
+            [PreserveSig] void SetProgressValue(IntPtr hwnd, ulong ullCompleted, ulong ullTotal);
+            [PreserveSig] void SetProgressState(IntPtr hwnd, TBPFLAG tbpFlags);
+        }
+
+        [ComImport]
+        [Guid("56FDF344-FD6D-11d0-958A-006097C9A090")]
+        [ClassInterface(ClassInterfaceType.None)]
+        private class CTaskbarList { }
+
+        private readonly string _cliPath;
+        private readonly string _arguments;
+        private readonly string _workingDir;
+
+        private readonly Label _lblTitle;
+        private readonly Label _lblCurrentFile;
+        private readonly ProgressBar _progressBar;
+        private readonly Label _lblPercent;
+        private readonly Label _lblElapsed;
+        private readonly CheckBox _chkOpenFolder;
+        private readonly Button _btnPause;
+        private readonly Button _btnCancel;
+        private readonly Timer _elapsedTimer;
+        private readonly Stopwatch _stopwatch = new Stopwatch();
+        private ITaskbarList3 _taskbar;
+
+        private Process _process;
+        private volatile bool _cancelRequested;
+        private volatile bool _isPaused;
+        private volatile int _lastPercent = -1;
+        private volatile string _lastFile = string.Empty;
+        private long _lastUiTick;
+
+        public int ExitCode { get; private set; } = -1;
+        public string StandardErrorOutput { get; private set; } = string.Empty;
+        public bool WasCancelled => _cancelRequested;
+        public bool OpenFolderAfterExtract => _chkOpenFolder != null && _chkOpenFolder.Checked;
+
+        public ExtractionProgressDialog(
+            string title,
+            string archiveLabel,
+            string cliPath,
+            string arguments,
+            string workingDir,
+            bool showOpenFolderCheckbox = false)
+        {
+            _cliPath = cliPath;
+            _arguments = arguments;
+            _workingDir = workingDir;
+
+            Text = title;
+            AutoScaleMode = AutoScaleMode.Dpi;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = true;
+            StartPosition = FormStartPosition.CenterScreen;
+            Font = new Font("Microsoft JhengHei UI", 9.25f);
+            BackColor = ModernTheme.Surface;
+            ForeColor = ModernTheme.TextPrimary;
+            ClientSize = new Size(510, 182);
+            Padding = new Padding(18, 16, 18, 14);
+            HandleCreated += (s, e) =>
+            {
+                ModernTheme.ApplyModernTitleBar(Handle);
+                InitTaskbar();
+            };
+
+            try
+            {
+                Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? ModernTheme.CreateAppIcon();
+            }
+            catch
+            {
+                Icon = ModernTheme.CreateAppIcon();
+            }
+
+            var layout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 4,
+                Margin = new Padding(0),
+                Padding = new Padding(0)
+            };
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
+            _lblTitle = new Label
+            {
+                Text = archiveLabel,
+                AutoEllipsis = true,
+                Dock = DockStyle.Top,
+                Height = 24,
+                Font = new Font("Microsoft JhengHei UI", 10f, FontStyle.Bold),
+                ForeColor = ModernTheme.TextPrimary,
+                Margin = new Padding(0, 0, 0, 4)
+            };
+
+            _lblCurrentFile = new Label
+            {
+                Text = "正在準備...",
+                AutoEllipsis = true,
+                Dock = DockStyle.Top,
+                Height = 20,
+                Font = new Font("Microsoft JhengHei UI", 8.5f),
+                ForeColor = ModernTheme.TextSecondary,
+                Margin = new Padding(0, 0, 0, 10)
+            };
+
+            var barRow = new TableLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                ColumnCount = 2,
+                RowCount = 1,
+                Height = 24,
+                Margin = new Padding(0, 0, 0, 14)
+            };
+            barRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            barRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 52f));
+
+            _progressBar = new ProgressBar
+            {
+                Dock = DockStyle.Fill,
+                Style = ProgressBarStyle.Marquee,
+                MarqueeAnimationSpeed = 24,
+                Minimum = 0,
+                Maximum = 100,
+                Margin = new Padding(0, 2, 8, 2)
+            };
+
+            _lblPercent = new Label
+            {
+                Text = "--%",
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleRight,
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                ForeColor = ModernTheme.Accent,
+                Margin = new Padding(0)
+            };
+
+            barRow.Controls.Add(_progressBar, 0, 0);
+            barRow.Controls.Add(_lblPercent, 1, 0);
+
+            var footerRow = new TableLayoutPanel
+            {
+                Dock = DockStyle.Bottom,
+                ColumnCount = 4,
+                RowCount = 1,
+                Height = 32,
+                Margin = new Padding(0)
+            };
+            footerRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            footerRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            footerRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            footerRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+
+            _lblElapsed = new Label
+            {
+                Text = "00:00",
+                AutoSize = true,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Anchor = AnchorStyles.Left,
+                Font = new Font("Segoe UI", 8.5f),
+                ForeColor = ModernTheme.TextMuted,
+                Margin = new Padding(0, 0, 10, 0)
+            };
+
+            if (showOpenFolderCheckbox)
+            {
+                var settings = UiSettings.Load();
+                _chkOpenFolder = new CheckBox
+                {
+                    Text = "完成後開啟資料夾",
+                    AutoSize = true,
+                    Checked = settings.OpenFolderAfterExtract,
+                    ForeColor = ModernTheme.TextSecondary,
+                    Anchor = AnchorStyles.Left,
+                    Margin = new Padding(0)
+                };
+                _chkOpenFolder.CheckedChanged += (s, e) =>
+                {
+                    var current = UiSettings.Load();
+                    current.OpenFolderAfterExtract = _chkOpenFolder.Checked;
+                    current.Save();
+                };
+            }
+
+            _btnPause = new Button
+            {
+                Text = "暫停",
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                MinimumSize = new Size(68, 30),
+                Padding = new Padding(10, 2, 10, 2),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = ModernTheme.SurfaceAlt,
+                ForeColor = ModernTheme.TextPrimary,
+                Cursor = Cursors.Hand,
+                Margin = new Padding(0, 0, 6, 0)
+            };
+            _btnPause.FlatAppearance.BorderColor = ModernTheme.Border;
+            _btnPause.Click += (s, e) => TogglePause();
+
+            _btnCancel = new Button
+            {
+                Text = "取消",
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                MinimumSize = new Size(68, 30),
+                Padding = new Padding(10, 2, 10, 2),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = ModernTheme.SurfaceAlt,
+                ForeColor = ModernTheme.TextPrimary,
+                Cursor = Cursors.Hand,
+                Margin = new Padding(0)
+            };
+            _btnCancel.FlatAppearance.BorderColor = ModernTheme.Border;
+            _btnCancel.Click += (s, e) => CancelOperation();
+
+            footerRow.Controls.Add(_lblElapsed, 0, 0);
+            if (_chkOpenFolder != null)
+                footerRow.Controls.Add(_chkOpenFolder, 1, 0);
+            footerRow.Controls.Add(_btnPause, 2, 0);
+            footerRow.Controls.Add(_btnCancel, 3, 0);
+
+            layout.Controls.Add(_lblTitle, 0, 0);
+            layout.Controls.Add(_lblCurrentFile, 0, 1);
+            layout.Controls.Add(barRow, 0, 2);
+            layout.Controls.Add(footerRow, 0, 3);
+            Controls.Add(layout);
+
+            _elapsedTimer = new Timer { Interval = 500 };
+            _elapsedTimer.Tick += (s, e) => UpdateElapsedAndEta();
+
+            FormClosing += (s, e) =>
+            {
+                ClearTaskbarProgress();
+                if (_process != null && !_process.HasExited)
+                {
+                    _cancelRequested = true;
+                    TryResumeIfPaused();
+                    TryKillProcess();
+                }
+            };
+
+            Shown += async (s, e) => await StartProcessAsync();
+        }
+
+        private void InitTaskbar()
+        {
+            try
+            {
+                _taskbar = (ITaskbarList3)new CTaskbarList();
+                _taskbar.HrInit();
+                _taskbar.SetProgressState(Handle, TBPFLAG.TBPF_INDETERMINATE);
+            }
+            catch
+            {
+                _taskbar = null;
+            }
+        }
+
+        private void UpdateTaskbarProgress(int percent, bool paused)
+        {
+            if (_taskbar == null || !IsHandleCreated)
+                return;
+
+            try
+            {
+                if (paused)
+                {
+                    _taskbar.SetProgressState(Handle, TBPFLAG.TBPF_PAUSED);
+                    if (percent >= 0) _taskbar.SetProgressValue(Handle, (ulong)percent, 100UL);
+                }
+                else if (percent >= 0)
+                {
+                    _taskbar.SetProgressState(Handle, TBPFLAG.TBPF_NORMAL);
+                    _taskbar.SetProgressValue(Handle, (ulong)percent, 100UL);
+                }
+                else
+                {
+                    _taskbar.SetProgressState(Handle, TBPFLAG.TBPF_INDETERMINATE);
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private void ClearTaskbarProgress()
+        {
+            try
+            {
+                if (_taskbar != null && IsHandleCreated)
+                    _taskbar.SetProgressState(Handle, TBPFLAG.TBPF_NOPROGRESS);
+            }
+            catch
+            {
+            }
+        }
+
+        private void UpdateElapsedAndEta()
+        {
+            TimeSpan elapsed = _stopwatch.Elapsed;
+            int pct = _lastPercent;
+            if (!_isPaused && pct >= 3 && pct < 100 && elapsed.TotalSeconds >= 1.0)
+            {
+                double totalEstimated = elapsed.TotalSeconds / (pct / 100.0);
+                TimeSpan eta = TimeSpan.FromSeconds(Math.Max(0, totalEstimated - elapsed.TotalSeconds));
+                _lblElapsed.Text = $"{elapsed:mm\\:ss} • 剩餘 {eta:mm\\:ss}";
+            }
+            else if (_isPaused)
+            {
+                _lblElapsed.Text = $"{elapsed:mm\\:ss} • 已暫停";
+            }
+            else
+            {
+                _lblElapsed.Text = $"{elapsed:mm\\:ss}";
+            }
+        }
+
+        private void TogglePause()
+        {
+            var proc = _process;
+            if (proc == null || proc.HasExited)
+                return;
+
+            try
+            {
+                if (!_isPaused)
+                {
+                    if (NtSuspendProcess(proc.Handle) == 0)
+                    {
+                        _isPaused = true;
+                        _stopwatch.Stop();
+                        _btnPause.Text = "繼續";
+                        UpdateTaskbarProgress(_lastPercent, paused: true);
+                        UpdateElapsedAndEta();
+                    }
+                }
+                else
+                {
+                    if (NtResumeProcess(proc.Handle) == 0)
+                    {
+                        _isPaused = false;
+                        _stopwatch.Start();
+                        _btnPause.Text = "暫停";
+                        UpdateTaskbarProgress(_lastPercent, paused: false);
+                        UpdateElapsedAndEta();
+                    }
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private void TryResumeIfPaused()
+        {
+            if (!_isPaused)
+                return;
+
+            try
+            {
+                var p = _process;
+                if (p != null && !p.HasExited)
+                    NtResumeProcess(p.Handle);
+                _isPaused = false;
+            }
+            catch
+            {
+            }
+        }
+
+        private async Task StartProcessAsync()
+        {
+            _stopwatch.Start();
+            _elapsedTimer.Start();
+
+            try
+            {
+                await Task.Run(() => ExecuteProcess());
+            }
+            catch (Exception ex)
+            {
+                StandardErrorOutput = ex.Message;
+                ExitCode = 1;
+            }
+            finally
+            {
+                _elapsedTimer.Stop();
+                _stopwatch.Stop();
+                ClearTaskbarProgress();
+            }
+
+            if (!IsDisposed && IsHandleCreated)
+            {
+                DialogResult = (_cancelRequested || ExitCode != 0) ? DialogResult.Cancel : DialogResult.OK;
+                Close();
+            }
+        }
+
+        private void ExecuteProcess()
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = _cliPath,
+                Arguments = _arguments,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
+                WorkingDirectory = string.IsNullOrEmpty(_workingDir) ? Environment.CurrentDirectory : _workingDir
+            };
+
+            using (var proc = new Process { StartInfo = psi })
+            {
+                _process = proc;
+                proc.Start();
+
+                var stderrTask = proc.StandardError.ReadToEndAsync();
+                ReadProgressStream(proc.StandardOutput);
+
+                proc.WaitForExit();
+                try { StandardErrorOutput = stderrTask.GetAwaiter().GetResult(); } catch { }
+                ExitCode = proc.ExitCode;
+                _process = null;
+            }
+        }
+
+        private void ReadProgressStream(StreamReader reader)
+        {
+            var buffer = new char[512];
+            var line = new StringBuilder(256);
+
+            while (true)
+            {
+                int count;
+                try { count = reader.Read(buffer, 0, buffer.Length); }
+                catch { break; }
+
+                if (count <= 0)
+                    break;
+
+                for (int i = 0; i < count; i++)
+                {
+                    char c = buffer[i];
+                    if (c == '\r' || c == '\n')
+                    {
+                        if (line.Length > 0)
+                        {
+                            ParseProgressLine(line.ToString());
+                            line.Clear();
+                        }
+                    }
+                    else
+                    {
+                        line.Append(c);
+                    }
+                }
+            }
+
+            if (line.Length > 0)
+                ParseProgressLine(line.ToString());
+        }
+
+        private void ParseProgressLine(string raw)
+        {
+            string trimmed = raw.Trim();
+            if (trimmed.Length == 0)
+                return;
+
+            var match = ProgressRegex.Match(trimmed);
+            if (match.Success)
+            {
+                int pct;
+                if (int.TryParse(match.Groups[1].Value, out pct))
+                    _lastPercent = Math.Max(0, Math.Min(100, pct));
+                if (match.Groups[2].Success)
+                    _lastFile = match.Groups[2].Value.Trim();
+                PostUiUpdate(force: false);
+            }
+            else if (trimmed.StartsWith("- ", StringComparison.Ordinal) ||
+                     trimmed.StartsWith("+ ", StringComparison.Ordinal) ||
+                     trimmed.StartsWith("T ", StringComparison.Ordinal))
+            {
+                _lastFile = trimmed.Substring(2).Trim();
+                PostUiUpdate(force: false);
+            }
+        }
+
+        private void PostUiUpdate(bool force)
+        {
+            long now = Environment.TickCount;
+            if (!force && Math.Abs(now - _lastUiTick) < 50)
+                return;
+
+            _lastUiTick = now;
+
+            if (IsDisposed || !IsHandleCreated)
+                return;
+
+            try
+            {
+                BeginInvoke((Action)(() =>
+                {
+                    if (IsDisposed)
+                        return;
+
+                    int pct = _lastPercent;
+                    if (pct >= 0)
+                    {
+                        if (_progressBar.Style != ProgressBarStyle.Continuous)
+                            _progressBar.Style = ProgressBarStyle.Continuous;
+                        _progressBar.Value = pct;
+                        _lblPercent.Text = pct + "%";
+                        UpdateTaskbarProgress(pct, _isPaused);
+                    }
+
+                    if (!string.IsNullOrEmpty(_lastFile))
+                        _lblCurrentFile.Text = _lastFile;
+                }));
+            }
+            catch
+            {
+            }
+        }
+
+        private void CancelOperation()
+        {
+            _cancelRequested = true;
+            _btnPause.Enabled = false;
+            _btnCancel.Enabled = false;
+            _lblCurrentFile.Text = "正在取消...";
+            TryResumeIfPaused();
+            TryKillProcess();
+        }
+
+        private void TryKillProcess()
+        {
+            try
+            {
+                var p = _process;
+                if (p != null && !p.HasExited)
+                    p.Kill();
+            }
+            catch
+            {
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _elapsedTimer?.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
+        public static int RunSevenZipWithProgress(
+            IWin32Window owner,
+            string title,
+            string archiveLabel,
+            string cliPath,
+            string arguments,
+            string workingDir,
+            out string stdErr,
+            out bool wasCancelled,
+            bool showOpenFolderCheckbox = false)
+        {
+            using (var dlg = new ExtractionProgressDialog(title, archiveLabel, cliPath, arguments, workingDir, showOpenFolderCheckbox))
+            {
+                if (owner != null)
+                {
+                    dlg.StartPosition = FormStartPosition.CenterParent;
+                    dlg.ShowDialog(owner);
+                }
+                else
+                {
+                    dlg.StartPosition = FormStartPosition.CenterScreen;
+                    dlg.ShowDialog();
+                }
+
+                stdErr = dlg.StandardErrorOutput;
+                wasCancelled = dlg.WasCancelled;
+                return dlg.ExitCode;
+            }
+        }
+
+        public static string ShowOverwritePrompt(IWin32Window owner, string conflictSummary)
+        {
+            using (var dlg = new Form())
+            {
+                dlg.Text = "檔案已存在";
+                dlg.AutoScaleMode = AutoScaleMode.Dpi;
+                dlg.AutoSize = true;
+                dlg.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+                dlg.MinimumSize = new Size(420, 0);
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.StartPosition = owner != null ? FormStartPosition.CenterParent : FormStartPosition.CenterScreen;
+                dlg.MaximizeBox = false;
+                dlg.MinimizeBox = false;
+                dlg.Font = new Font("Microsoft JhengHei UI", 9.25f);
+                dlg.BackColor = ModernTheme.Surface;
+                dlg.ForeColor = ModernTheme.TextPrimary;
+                dlg.Padding = new Padding(18);
+                dlg.HandleCreated += (s, e) => ModernTheme.ApplyModernTitleBar(dlg.Handle);
+
+                string chosen = null;
+
+                var panel = new TableLayoutPanel
+                {
+                    ColumnCount = 1,
+                    AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    Dock = DockStyle.Fill,
+                    Margin = new Padding(0)
+                };
+
+                var lbl = new Label
+                {
+                    Text = conflictSummary,
+                    AutoSize = true,
+                    MaximumSize = new Size(400, 0),
+                    ForeColor = ModernTheme.TextPrimary,
+                    Margin = new Padding(0, 0, 0, 14)
+                };
+
+                var btnRow = new FlowLayoutPanel
+                {
+                    FlowDirection = FlowDirection.LeftToRight,
+                    AutoSize = true,
+                    WrapContents = true,
+                    Margin = new Padding(0)
+                };
+
+                Func<string, string, bool, Button> makeBtn = (text, flag, primary) =>
+                {
+                    var b = new Button
+                    {
+                        Text = text,
+                        AutoSize = true,
+                        AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                        MinimumSize = new Size(88, 30),
+                        Padding = new Padding(10, 2, 10, 2),
+                        FlatStyle = FlatStyle.Flat,
+                        BackColor = primary ? ModernTheme.Accent : ModernTheme.SurfaceAlt,
+                        ForeColor = primary ? Color.White : ModernTheme.TextPrimary,
+                        Font = primary ? new Font("Microsoft JhengHei UI", 9f, FontStyle.Bold) : dlg.Font,
+                        Cursor = Cursors.Hand,
+                        Margin = new Padding(0, 0, 8, 4)
+                    };
+                    if (primary) b.FlatAppearance.BorderSize = 0;
+                    else b.FlatAppearance.BorderColor = ModernTheme.Border;
+                    b.Click += (s, e) =>
+                    {
+                        chosen = flag;
+                        dlg.DialogResult = flag == null ? DialogResult.Cancel : DialogResult.OK;
+                        dlg.Close();
+                    };
+                    return b;
+                };
+
+                btnRow.Controls.Add(makeBtn("覆蓋全部", "-aoa", true));
+                btnRow.Controls.Add(makeBtn("略過已存在", "-aos", false));
+                btnRow.Controls.Add(makeBtn("自動重新命名", "-aou", false));
+                btnRow.Controls.Add(makeBtn("取消", null, false));
+
+                panel.Controls.Add(lbl);
+                panel.Controls.Add(btnRow);
+                dlg.Controls.Add(panel);
+
+                if (owner != null) dlg.ShowDialog(owner);
+                else dlg.ShowDialog();
+
+                return chosen;
+            }
+        }
+
+        public static string ShowFluentPasswordDialog(IWin32Window owner, string title, string prompt, string initialValue = null)
+        {
+            using (var dlg = new Form())
+            {
+                dlg.Text = title;
+                dlg.AutoScaleMode = AutoScaleMode.Dpi;
+                dlg.AutoSize = true;
+                dlg.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+                dlg.MinimumSize = new Size(380, 0);
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.StartPosition = owner != null ? FormStartPosition.CenterParent : FormStartPosition.CenterScreen;
+                dlg.MaximizeBox = false;
+                dlg.MinimizeBox = false;
+                dlg.Font = new Font("Microsoft JhengHei UI", 9.25f);
+                dlg.BackColor = ModernTheme.Surface;
+                dlg.ForeColor = ModernTheme.TextPrimary;
+                dlg.Padding = new Padding(18);
+                dlg.HandleCreated += (s, e) => ModernTheme.ApplyModernTitleBar(dlg.Handle);
+
+                var panel = new TableLayoutPanel
+                {
+                    ColumnCount = 1,
+                    AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    Dock = DockStyle.Fill,
+                    Margin = new Padding(0)
+                };
+
+                var lbl = new Label
+                {
+                    Text = prompt,
+                    AutoSize = true,
+                    MaximumSize = new Size(360, 0),
+                    ForeColor = ModernTheme.TextSecondary,
+                    Margin = new Padding(0, 0, 0, 10)
+                };
+
+                var txt = new TextBox
+                {
+                    Width = 360,
+                    UseSystemPasswordChar = true,
+                    BackColor = ModernTheme.SurfaceAlt,
+                    ForeColor = ModernTheme.TextPrimary,
+                    Text = initialValue ?? string.Empty,
+                    Margin = new Padding(0, 0, 0, 14)
+                };
+
+                var btnRow = new FlowLayoutPanel
+                {
+                    FlowDirection = FlowDirection.RightToLeft,
+                    AutoSize = true,
+                    Dock = DockStyle.Fill,
+                    Margin = new Padding(0)
+                };
+
+                var btnCancel = new Button
+                {
+                    Text = "取消",
+                    DialogResult = DialogResult.Cancel,
+                    AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    MinimumSize = new Size(76, 30),
+                    Padding = new Padding(10, 2, 10, 2),
+                    FlatStyle = FlatStyle.Flat,
+                    BackColor = ModernTheme.SurfaceAlt,
+                    ForeColor = ModernTheme.TextPrimary,
+                    Margin = new Padding(0)
+                };
+                btnCancel.FlatAppearance.BorderColor = ModernTheme.Border;
+
+                var btnOk = new Button
+                {
+                    Text = "確定",
+                    DialogResult = DialogResult.OK,
+                    AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    MinimumSize = new Size(76, 30),
+                    Padding = new Padding(10, 2, 10, 2),
+                    FlatStyle = FlatStyle.Flat,
+                    BackColor = ModernTheme.Accent,
+                    ForeColor = Color.White,
+                    Font = new Font("Microsoft JhengHei UI", 9f, FontStyle.Bold),
+                    Margin = new Padding(0, 0, 8, 0)
+                };
+                btnOk.FlatAppearance.BorderSize = 0;
+
+                btnRow.Controls.Add(btnCancel);
+                btnRow.Controls.Add(btnOk);
+
+                panel.Controls.Add(lbl);
+                panel.Controls.Add(txt);
+                panel.Controls.Add(btnRow);
+                dlg.Controls.Add(panel);
+
+                dlg.AcceptButton = btnOk;
+                dlg.CancelButton = btnCancel;
+                dlg.Shown += (s, e) => txt.Focus();
+
+                DialogResult dr = owner != null ? dlg.ShowDialog(owner) : dlg.ShowDialog();
+                return dr == DialogResult.OK ? txt.Text : null;
+            }
+        }
+    }
+}

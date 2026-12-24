@@ -1,0 +1,131 @@
+#Requires -RunAsAdministrator
+<#
+.SYNOPSIS
+    Packages, signs, and registers the Smart7zLauncher Windows 11 Sparse Package context menu.
+#>
+[CmdletBinding()]
+param()
+
+$ErrorActionPreference = 'Stop'
+
+$RootDir = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$DistDir = Join-Path $RootDir 'dist'
+$PackagingDir = Join-Path $RootDir 'packaging'
+$MsixPath = Join-Path $DistDir 'Smart7zSparse.msix'
+$CertSubject = 'CN=Smart7zLauncherDev'
+$PackageName = 'Smart7zLauncher.ShellExt'
+
+Write-Host '=== Smart7zLauncher Windows 11 Sparse Package Installer ===' -ForegroundColor Cyan
+
+try {
+    # Verify build outputs exist
+    $LauncherExe = Join-Path $DistDir 'Smart7zLauncher.exe'
+    $ShellExtDll = Join-Path $DistDir 'Smart7zShellExt.dll'
+    if (-not (Test-Path $LauncherExe) -or -not (Test-Path $ShellExtDll)) {
+        throw "Build artifacts not found in '$DistDir'. Please run scripts\build.bat first."
+    }
+
+    # Locate latest Windows SDK directory that contains BOTH x64\makeappx.exe and x64\signtool.exe
+    $SdkBinRoot = 'C:\Program Files (x86)\Windows Kits\10\bin'
+    if (-not (Test-Path $SdkBinRoot)) {
+        throw "Windows SDK bin directory not found at '$SdkBinRoot'."
+    }
+
+    $ValidSdk = Get-ChildItem -Path $SdkBinRoot -Directory |
+        Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } |
+        ForEach-Object {
+            $makeAppx = Join-Path $_.FullName 'x64\makeappx.exe'
+            $signTool = Join-Path $_.FullName 'x64\signtool.exe'
+            if ((Test-Path $makeAppx) -and (Test-Path $signTool)) {
+                [PSCustomObject]@{
+                    Version  = [Version]$_.Name
+                    MakeAppx = $makeAppx
+                    SignTool = $signTool
+                }
+            }
+        } |
+        Sort-Object Version -Descending |
+        Select-Object -First 1
+
+    if (-not $ValidSdk) {
+        throw "Could not find a Windows SDK version containing both x64\makeappx.exe and x64\signtool.exe under '$SdkBinRoot'."
+    }
+
+    Write-Host "[1/5] Using Windows SDK: $($ValidSdk.Version)" -ForegroundColor Green
+    Write-Host "  makeappx: $($ValidSdk.MakeAppx)"
+    Write-Host "  signtool: $($ValidSdk.SignTool)"
+
+    # Create or reuse self-signed code signing certificate
+    $Cert = Get-ChildItem -Path 'Cert:\CurrentUser\My' |
+        Where-Object { $_.Subject -eq $CertSubject -and $_.NotAfter -gt (Get-Date).AddDays(1) } |
+        Sort-Object NotAfter -Descending |
+        Select-Object -First 1
+
+    if (-not $Cert) {
+        Write-Host "[2/5] Creating self-signed test certificate ($CertSubject)..." -ForegroundColor Yellow
+        $Cert = New-SelfSignedCertificate `
+            -Type Custom `
+            -Subject $CertSubject `
+            -KeyUsage DigitalSignature `
+            -FriendlyName 'Smart7zLauncher Dev Signing Certificate' `
+            -CertStoreLocation 'Cert:\CurrentUser\My' `
+            -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+    } else {
+        Write-Host "[2/5] Reusing existing certificate: $($Cert.Thumbprint)" -ForegroundColor Green
+    }
+
+    # Import public certificate into LocalMachine\TrustedPeople
+    $TrustedMatch = Get-ChildItem -Path 'Cert:\LocalMachine\TrustedPeople' -ErrorAction SilentlyContinue |
+        Where-Object { $_.Thumbprint -eq $Cert.Thumbprint }
+
+    if (-not $TrustedMatch) {
+        Write-Host '  Importing certificate into Cert:\LocalMachine\TrustedPeople...' -ForegroundColor Yellow
+        $TempCer = Join-Path $env:TEMP 'Smart7zLauncherDev.cer'
+        Export-Certificate -Cert $Cert -FilePath $TempCer -Force | Out-Null
+        try {
+            Import-Certificate -FilePath $TempCer -CertStoreLocation 'Cert:\LocalMachine\TrustedPeople' | Out-Null
+        } finally {
+            Remove-Item -Path $TempCer -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    # Pack Sparse MSIX
+    Write-Host '[3/5] Packing Sparse Package MSIX...' -ForegroundColor Yellow
+    & $ValidSdk.MakeAppx pack /d $PackagingDir /p $MsixPath /nv /o
+    if ($LASTEXITCODE -ne 0) {
+        throw "makeappx.exe failed with exit code $LASTEXITCODE."
+    }
+
+    # Sign Sparse MSIX
+    Write-Host '[4/5] Signing Sparse Package MSIX...' -ForegroundColor Yellow
+    & $ValidSdk.SignTool sign /fd SHA256 /sha1 $Cert.Thumbprint /s My $MsixPath
+    if ($LASTEXITCODE -ne 0) {
+        throw "signtool.exe failed with exit code $LASTEXITCODE."
+    }
+
+    # Remove existing version if already registered
+    $Existing = Get-AppxPackage -Name $PackageName -ErrorAction SilentlyContinue
+    if ($Existing) {
+        Write-Host "  Removing previously registered package ($($Existing.PackageFullName))..." -ForegroundColor Yellow
+        Remove-AppxPackage -Package $Existing.PackageFullName
+    }
+
+    # Register Sparse Package pointing to dist\ as ExternalLocation
+    Write-Host "[5/5] Registering Sparse Package with ExternalLocation: $DistDir" -ForegroundColor Yellow
+    Add-AppxPackage -Path $MsixPath -ExternalLocation $DistDir
+
+    Write-Host ''
+    Write-Host 'Installation complete!' -ForegroundColor Green
+    Write-Host 'Restarting Windows Explorer (explorer.exe) is recommended for the new menu to appear immediately.'
+    $Reply = Read-Host 'Restart explorer.exe now? (Y/N)'
+    if ($Reply -match '^[Yy]') {
+        Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+        Start-Process explorer.exe
+        Write-Host 'explorer.exe restarted.' -ForegroundColor Green
+    }
+} catch {
+    Write-Host ''
+    Write-Host "[ERROR] $($_.Exception.Message)" -ForegroundColor Red
+    Read-Host 'Press Enter to exit'
+    exit 1
+}

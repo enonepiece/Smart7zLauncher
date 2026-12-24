@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>Smart7zLauncher</AssemblyName>
+    <RootNamespace>Smart7zLauncher</RootNamespace>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <Deterministic>true</Deterministic>
+    <Optimize>true</Optimize>
+    <DebugType>pdbonly</DebugType>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\Smart7zLauncher.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="Microsoft.VisualBasic" />
+    <Reference Include="System.Security" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\packaging\AppxManifest.xml" LogicalName="Smart7zLauncher.Packaging.AppxManifest.xml" />
+    <EmbeddedResource Include="..\..\packaging\Assets\StoreLogo.png" LogicalName="Smart7zLauncher.Packaging.Assets.StoreLogo.png" />
+    <EmbeddedResource Include="..\..\packaging\Assets\Square44x44Logo.png" LogicalName="Smart7zLauncher.Packaging.Assets.Square44x44Logo.png" />
+    <EmbeddedResource Include="..\..\packaging\Assets\Square150x150Logo.png" LogicalName="Smart7zLauncher.Packaging.Assets.Square150x150Logo.png" />
+  </ItemGroup>
+
+</Project>
