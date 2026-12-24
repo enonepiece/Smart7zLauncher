@@ -109,11 +109,7 @@ namespace Smart7zLauncher
             SevenZipInfo sevenZip = SevenZipService.LocateSevenZip();
             if (sevenZip == null)
             {
-                MessageBox.Show(
-                    "找不到已安裝的 7-Zip（7z.exe / 7zG.exe）。\n\n請先安裝 7-Zip（建議 21.00 以上版本以支援 -mcp 自動編碼修正）。",
-                    "Smart7zLauncher - 找不到 7-Zip",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Error);
+                SevenZipUpdateChecker.ShowMissingSevenZipDialog();
                 return 1;
             }
 

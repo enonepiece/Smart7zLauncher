@@ -41,6 +41,18 @@
   - 選取壓縮檔顯示解壓與檢視子項；選取一般檔案／資料夾顯示「快速壓縮為 `<名稱>.zip`」與「壓縮為...」。
   - *備註*：Windows 11 Build 26300 以上若將第三方擴充收折於 `App extensions >` 子選單中，可至「設定 → 個人化 → 右鍵選單」將 `Smart7zLauncher` 設為直接顯示。
 - **免管理員副檔名關聯**：支援 `.zip`、`.7z`、`.rar`、`.tar`、`.gz`、`.xz`、`.bz2`、`.iso`、`.001` 寫入 `HKCU`，並附一鍵開啟 Windows 預設應用程式設定頁面。
+- **7-Zip 安裝與更新提醒**：啟動時若偵測不到本機 7-Zip，將彈出友善提示並提供一鍵前往官網下載；開啟檢視器時會於背景每日檢查一次官方最新穩定版 7-Zip，若有新版則提示更新（支援「略過此版本」與手動從「選項 ▾ → 檢查 7-Zip 更新...」觸發）。
+
+---
+
+## 下載與使用
+
+1. 前往本專案的 **GitHub Releases** 下載最新的 `Smart7zLauncher-vX.Y.Z-win-x64.zip`（含 SHA-256 校驗檔）。
+2. 解壓縮至任意固定資料夾（例如 `C:\Tools\Smart7zLauncher\`）。
+3. 執行 `Smart7zLauncher.exe`：
+   - 若本機尚未安裝 7-Zip，程式會提示並引導至 [7-Zip 官方網站](https://www.7-zip.org/download.html) 下載安裝。
+   - 進入主視窗後，可於「選項 ▾ → 檔案關聯與 Win11 右鍵選單...」註冊預設開啟程式與 Win11 原生右鍵選單。
+   - 若要產生相同發行壓縮包，可執行 `powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1 -Version "1.0.0"`。
 
 ---
 
@@ -55,6 +67,7 @@ Smart7zLauncher/
 │   │   ├── Assets/Smart7zLauncher.ico # 16–256px 多解析度 Fluent 圖示
 │   │   ├── Program.cs                 # CLI 參數與 GUI 啟動入口
 │   │   ├── SevenZipService.cs         # 7-Zip 偵測、壓縮、智慧解壓、編輯與測試引擎
+│   │   ├── SevenZipUpdateChecker.cs   # 啟動時 7-Zip 缺失引導與每日官方更新檢查
 │   │   ├── ZipEncodingDetector.cs     # 單次掃描 ZIP/ZIP64 結構與舊版編碼偵測
 │   │   ├── ArchiveViewerForm.cs       # 雙／三窗格檢視器主視窗
 │   │   ├── PreviewPaneControl.cs      # 左下即時預覽面板（圖片／文字／Hex）
@@ -75,6 +88,7 @@ Smart7zLauncher/
 │   └── Assets/                        # MSIX 配套 PNG 圖示
 ├── scripts/
 │   ├── build.bat                      # 一鍵編譯主程式與 Native AOT DLL 至 dist/
+│   ├── package_release.ps1            # 打包乾淨 x64 發行壓縮包與 SHA-256 至 release/
 │   ├── generate_icons.ps1             # 重新產生多解析度 .ico 與 PNG 圖示
 │   ├── install_win11_menu.ps1         # 命令列版 Sparse Package 安裝腳本
 │   └── uninstall_win11_menu.ps1       # 命令列版 Sparse Package 移除腳本

@@ -27,6 +27,10 @@ namespace Smart7zLauncher
         public string CachedSevenZipPath { get; set; } = string.Empty;
         public int CachedSevenZipMajor { get; set; } = 0;
 
+        // 7-Zip update check state
+        public string LastSevenZipUpdateCheckDate { get; set; } = string.Empty;
+        public string IgnoredSevenZipVersion { get; set; } = string.Empty;
+
         public static UiSettings Load()
         {
             var s = new UiSettings();
@@ -63,6 +67,8 @@ namespace Smart7zLauncher
                     s.LastSplitVolumeIndex = ReadInt(key, "LastSplitVolumeIndex", s.LastSplitVolumeIndex, 0, 4);
                     s.CachedSevenZipPath = key.GetValue("CachedSevenZipPath") as string ?? string.Empty;
                     s.CachedSevenZipMajor = ReadInt(key, "CachedSevenZipMajor", 0, 0, 999);
+                    s.LastSevenZipUpdateCheckDate = key.GetValue("LastSevenZipUpdateCheckDate") as string ?? string.Empty;
+                    s.IgnoredSevenZipVersion = key.GetValue("IgnoredSevenZipVersion") as string ?? string.Empty;
                 }
             }
             catch
@@ -94,6 +100,8 @@ namespace Smart7zLauncher
                     if (!string.IsNullOrEmpty(CachedSevenZipPath))
                         key.SetValue("CachedSevenZipPath", CachedSevenZipPath, RegistryValueKind.String);
                     key.SetValue("CachedSevenZipMajor", Math.Max(0, CachedSevenZipMajor), RegistryValueKind.DWord);
+                    key.SetValue("LastSevenZipUpdateCheckDate", LastSevenZipUpdateCheckDate ?? string.Empty, RegistryValueKind.String);
+                    key.SetValue("IgnoredSevenZipVersion", IgnoredSevenZipVersion ?? string.Empty, RegistryValueKind.String);
                 }
             }
             catch

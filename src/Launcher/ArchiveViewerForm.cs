@@ -204,6 +204,7 @@ namespace Smart7zLauncher
             Shown += async (s, e) =>
             {
                 ApplySavedSplitters();
+                _ = SevenZipUpdateChecker.CheckForUpdateAsync(this, _sevenZip.CliPath, isManual: false);
                 if (!string.IsNullOrWhiteSpace(initialArchivePath) && File.Exists(initialArchivePath))
                 {
                     await LoadArchiveAsync(initialArchivePath, resetEncodingToAuto: true);
@@ -412,6 +413,9 @@ namespace Smart7zLauncher
                     dlg.ShowDialog(this);
             };
 
+            var miCheck7zUpdate = new ToolStripMenuItem("檢查 7-Zip 更新...");
+            miCheck7zUpdate.Click += async (s, e) => await SevenZipUpdateChecker.CheckForUpdateAsync(this, _sevenZip.CliPath, isManual: true);
+
             _ddOptions.DropDownItems.AddRange(new ToolStripItem[]
             {
                 miCreateArchive,
@@ -424,7 +428,8 @@ namespace Smart7zLauncher
                 _miTogglePreview,
                 _miOpenFolderAfter,
                 new ToolStripSeparator(),
-                miAssoc
+                miAssoc,
+                miCheck7zUpdate
             });
 
             _toolStrip.Items.AddRange(new ToolStripItem[]
