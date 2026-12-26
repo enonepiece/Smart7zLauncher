@@ -52,7 +52,7 @@ namespace Smart7zLauncher
             MaximizeBox = false;
             MinimizeBox = false;
             AllowDrop = true;
-            Font = new Font("Microsoft JhengHei UI", 9.25f);
+            Font = ModernTheme.CreateScaledFont(9.25f, _dpiScale);
             BackColor = ModernTheme.Surface;
             ForeColor = ModernTheme.TextPrimary;
             Padding = ModernTheme.ScalePadding(18, _dpiScale);
@@ -226,7 +226,7 @@ namespace Smart7zLauncher
             {
                 Text = "加密與密碼（選填）",
                 AutoSize = true,
-                Font = new Font("Microsoft JhengHei UI", 9f, FontStyle.Bold),
+                Font = ModernTheme.CreateScaledFont(9f, _dpiScale, FontStyle.Bold),
                 ForeColor = ModernTheme.TextPrimary,
                 Margin = ModernTheme.ScalePadding(0, 0, 0, 6, _dpiScale)
             });
@@ -334,7 +334,7 @@ namespace Smart7zLauncher
                 FlatStyle = FlatStyle.Flat,
                 BackColor = ModernTheme.Accent,
                 ForeColor = Color.White,
-                Font = new Font("Microsoft JhengHei UI", 9f, FontStyle.Bold),
+                Font = ModernTheme.CreateScaledFont(9f, _dpiScale, FontStyle.Bold),
                 Cursor = Cursors.Hand,
                 Margin = ModernTheme.ScalePadding(0, 0, 8, 0, _dpiScale)
             };

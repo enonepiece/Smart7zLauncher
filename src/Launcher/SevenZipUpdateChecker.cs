@@ -243,9 +243,9 @@ namespace Smart7zLauncher
 
         public static void ShowMissingSevenZipDialog()
         {
-            using (var form = CreateFluentDialogForm("Smart7zLauncher - 尚未安裝 7-Zip"))
+            float dpi = ModernTheme.GetDpiScale();
+            using (var form = CreateFluentDialogForm("Smart7zLauncher - 尚未安裝 7-Zip", dpi))
             {
-                float dpi = ModernTheme.GetDpiScale(form);
                 int S(int v) => ModernTheme.Scale(v, dpi);
                 int contentW = S(452);
 
@@ -272,7 +272,7 @@ namespace Smart7zLauncher
                 var lblTitle = new Label
                 {
                     Text = "找不到已安裝的 7-Zip",
-                    Font = new Font("Microsoft JhengHei UI", 12f, FontStyle.Bold),
+                    Font = ModernTheme.CreateScaledFont(12f, dpi, FontStyle.Bold),
                     ForeColor = ModernTheme.TextPrimary,
                     AutoSize = true,
                     MaximumSize = new Size(contentW, 0),
@@ -284,7 +284,7 @@ namespace Smart7zLauncher
                     Text =
                         "Smart7zLauncher 需要呼叫本機安裝的 7-Zip（7z.exe）才能進行解壓縮、壓縮與預覽。\n\n" +
                         "本專案不包含 7-Zip 執行檔。建議前往官方網站下載並安裝最新版本（21.00 以上以支援舊版 ZIP 編碼自動修正 -mcp）。",
-                    Font = new Font("Microsoft JhengHei UI", 9.5f, FontStyle.Regular),
+                    Font = ModernTheme.CreateScaledFont(9.5f, dpi),
                     ForeColor = ModernTheme.TextSecondary,
                     AutoSize = true,
                     MaximumSize = new Size(contentW, 0),
@@ -331,9 +331,9 @@ namespace Smart7zLauncher
                 bodyText += "\n\n提示：目前版本低於 21.00，更新後將自動啟用舊版 ZIP 編碼自動修正（-mcp）。";
             }
 
-            using (var form = CreateFluentDialogForm("7-Zip 有新版本可供更新"))
+            float dpi = ModernTheme.GetDpiScale(null, owner);
+            using (var form = CreateFluentDialogForm("7-Zip 有新版本可供更新", dpi))
             {
-                float dpi = ModernTheme.GetDpiScale(form);
                 int S(int v) => ModernTheme.Scale(v, dpi);
                 int contentW = S(452);
 
@@ -362,7 +362,7 @@ namespace Smart7zLauncher
                 var lblTitle = new Label
                 {
                     Text = $"發現 7-Zip 新版本 {latestDisplay}",
-                    Font = new Font("Microsoft JhengHei UI", 12f, FontStyle.Bold),
+                    Font = ModernTheme.CreateScaledFont(12f, dpi, FontStyle.Bold),
                     ForeColor = ModernTheme.TextPrimary,
                     AutoSize = true,
                     MaximumSize = new Size(contentW, 0),
@@ -372,7 +372,7 @@ namespace Smart7zLauncher
                 var lblBody = new Label
                 {
                     Text = bodyText,
-                    Font = new Font("Microsoft JhengHei UI", 9.5f, FontStyle.Regular),
+                    Font = ModernTheme.CreateScaledFont(9.5f, dpi),
                     ForeColor = ModernTheme.TextSecondary,
                     AutoSize = true,
                     MaximumSize = new Size(contentW, 0),
@@ -421,7 +421,7 @@ namespace Smart7zLauncher
             }
         }
 
-        private static Form CreateFluentDialogForm(string title)
+        private static Form CreateFluentDialogForm(string title, float dpi)
         {
             var form = new Form
             {
@@ -436,7 +436,7 @@ namespace Smart7zLauncher
                 StartPosition = FormStartPosition.CenterScreen,
                 BackColor = ModernTheme.Surface,
                 ForeColor = ModernTheme.TextPrimary,
-                Font = new Font("Microsoft JhengHei UI", 9.25f, FontStyle.Regular)
+                Font = ModernTheme.CreateScaledFont(9.25f, dpi)
             };
 
             try
@@ -487,7 +487,7 @@ namespace Smart7zLauncher
                 FlatStyle = FlatStyle.Flat,
                 BackColor = ModernTheme.Accent,
                 ForeColor = Color.White,
-                Font = new Font("Microsoft JhengHei UI", 9.25f, FontStyle.Bold),
+                Font = ModernTheme.CreateScaledFont(9.25f, dpi, FontStyle.Bold),
                 Cursor = Cursors.Hand
             };
             btn.FlatAppearance.BorderSize = 0;

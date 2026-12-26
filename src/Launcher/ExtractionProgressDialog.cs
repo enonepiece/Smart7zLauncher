@@ -106,7 +106,7 @@ namespace Smart7zLauncher
             MaximizeBox = false;
             MinimizeBox = true;
             StartPosition = FormStartPosition.CenterScreen;
-            Font = new Font("Microsoft JhengHei UI", 9.25f);
+            Font = ModernTheme.CreateScaledFont(9.25f, dpi);
             BackColor = ModernTheme.Surface;
             ForeColor = ModernTheme.TextPrimary;
             Padding = ModernTheme.ScalePadding(18, 16, 18, 14, dpi);
@@ -141,7 +141,7 @@ namespace Smart7zLauncher
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-            var titleFont = new Font("Microsoft JhengHei UI", 10f, FontStyle.Bold);
+            var titleFont = ModernTheme.CreateScaledFont(10f, dpi, FontStyle.Bold);
             _lblTitle = new Label
             {
                 Text = archiveLabel,
@@ -154,7 +154,7 @@ namespace Smart7zLauncher
                 Margin = ModernTheme.ScalePadding(0, 0, 0, 4, dpi)
             };
 
-            var fileFont = new Font("Microsoft JhengHei UI", 8.5f);
+            var fileFont = ModernTheme.CreateScaledFont(8.5f, dpi);
             _lblCurrentFile = new Label
             {
                 Text = "正在準備...",
@@ -198,7 +198,7 @@ namespace Smart7zLauncher
                 MinimumSize = new Size(S(46), 0),
                 Anchor = AnchorStyles.Right,
                 TextAlign = ContentAlignment.MiddleRight,
-                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                Font = ModernTheme.CreateScaledFont(9.5f, dpi, FontStyle.Bold, "Segoe UI"),
                 ForeColor = ModernTheme.Accent,
                 Margin = new Padding(0)
             };
@@ -227,7 +227,7 @@ namespace Smart7zLauncher
                 AutoSize = true,
                 TextAlign = ContentAlignment.MiddleLeft,
                 Anchor = AnchorStyles.Left,
-                Font = new Font("Segoe UI", 8.5f),
+                Font = ModernTheme.CreateScaledFont(8.5f, dpi, FontStyle.Regular, "Segoe UI"),
                 ForeColor = ModernTheme.TextMuted,
                 Margin = ModernTheme.ScalePadding(0, 0, 10, 0, dpi)
             };
@@ -665,7 +665,7 @@ namespace Smart7zLauncher
         {
             using (var dlg = new Form())
             {
-                float dpi = ModernTheme.GetDpiScale(dlg);
+                float dpi = ModernTheme.GetDpiScale(dlg, owner);
                 int S(int v) => ModernTheme.Scale(v, dpi);
 
                 dlg.Text = "檔案已存在";
@@ -677,7 +677,7 @@ namespace Smart7zLauncher
                 dlg.StartPosition = owner != null ? FormStartPosition.CenterParent : FormStartPosition.CenterScreen;
                 dlg.MaximizeBox = false;
                 dlg.MinimizeBox = false;
-                dlg.Font = new Font("Microsoft JhengHei UI", 9.25f);
+                dlg.Font = ModernTheme.CreateScaledFont(9.25f, dpi);
                 dlg.BackColor = ModernTheme.Surface;
                 dlg.ForeColor = ModernTheme.TextPrimary;
                 dlg.Padding = ModernTheme.ScalePadding(18, dpi);
@@ -725,7 +725,7 @@ namespace Smart7zLauncher
                         FlatStyle = FlatStyle.Flat,
                         BackColor = primary ? ModernTheme.Accent : ModernTheme.SurfaceAlt,
                         ForeColor = primary ? Color.White : ModernTheme.TextPrimary,
-                        Font = primary ? new Font("Microsoft JhengHei UI", 9f, FontStyle.Bold) : dlg.Font,
+                        Font = primary ? ModernTheme.CreateScaledFont(9f, dpi, FontStyle.Bold) : dlg.Font,
                         Cursor = Cursors.Hand,
                         Margin = ModernTheme.ScalePadding(0, 0, 8, 4, dpi)
                     };
@@ -760,7 +760,7 @@ namespace Smart7zLauncher
         {
             using (var dlg = new Form())
             {
-                float dpi = ModernTheme.GetDpiScale(dlg);
+                float dpi = ModernTheme.GetDpiScale(dlg, owner);
                 int S(int v) => ModernTheme.Scale(v, dpi);
 
                 dlg.Text = title;
@@ -772,7 +772,7 @@ namespace Smart7zLauncher
                 dlg.StartPosition = owner != null ? FormStartPosition.CenterParent : FormStartPosition.CenterScreen;
                 dlg.MaximizeBox = false;
                 dlg.MinimizeBox = false;
-                dlg.Font = new Font("Microsoft JhengHei UI", 9.25f);
+                dlg.Font = ModernTheme.CreateScaledFont(9.25f, dpi);
                 dlg.BackColor = ModernTheme.Surface;
                 dlg.ForeColor = ModernTheme.TextPrimary;
                 dlg.Padding = ModernTheme.ScalePadding(18, dpi);
@@ -844,7 +844,7 @@ namespace Smart7zLauncher
                     FlatStyle = FlatStyle.Flat,
                     BackColor = ModernTheme.Accent,
                     ForeColor = Color.White,
-                    Font = new Font("Microsoft JhengHei UI", 9f, FontStyle.Bold),
+                    Font = ModernTheme.CreateScaledFont(9f, dpi, FontStyle.Bold),
                     Margin = ModernTheme.ScalePadding(0, 0, 8, 0, dpi)
                 };
                 btnOk.FlatAppearance.BorderSize = 0;

@@ -46,6 +46,70 @@ namespace Smart7zLauncher
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool DestroyIcon(IntPtr hIcon);
 
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForSystem();
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
+
+        [DllImport("shcore.dll")]
+        private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POINT
+        {
+            public int X;
+            public int Y;
+        }
+
+        private const uint MONITOR_DEFAULTTONEAREST = 2;
+        private const int MDT_EFFECTIVE_DPI = 0;
+
+        private static float _cachedSystemDpiScale;
+
+        public static float SystemDpiScale
+        {
+            get
+            {
+                if (_cachedSystemDpiScale > 0f)
+                    return _cachedSystemDpiScale;
+
+                try
+                {
+                    uint sysDpi = GetDpiForSystem();
+                    if (sysDpi >= 72 && sysDpi <= 480)
+                    {
+                        _cachedSystemDpiScale = sysDpi / 96f;
+                        return _cachedSystemDpiScale;
+                    }
+                }
+                catch
+                {
+                }
+
+                try
+                {
+                    using (var g = Graphics.FromHwnd(IntPtr.Zero))
+                    {
+                        if (g.DpiX > 0)
+                        {
+                            _cachedSystemDpiScale = g.DpiX / 96f;
+                            return _cachedSystemDpiScale;
+                        }
+                    }
+                }
+                catch
+                {
+                }
+
+                _cachedSystemDpiScale = 1.0f;
+                return _cachedSystemDpiScale;
+            }
+        }
+
         public static void ApplyThemeMode(string mode)
         {
             bool dark;
@@ -163,22 +227,72 @@ namespace Smart7zLauncher
             }
         }
 
-        public static float GetDpiScale(Control control = null)
+        public static float GetDpiScale(Control control = null, IWin32Window owner = null)
+        {
+            // 1. If control already has a window handle, query its exact per-monitor DPI
+            if (control != null && control.IsHandleCreated)
+            {
+                float winScale = GetWindowDpiScale(control.Handle);
+                if (winScale > 0f)
+                    return winScale;
+            }
+
+            // 2. If an owner window was passed (e.g. modal dialog), match the owner's monitor DPI
+            if (owner != null)
+            {
+                try
+                {
+                    IntPtr ownerHwnd = owner.Handle;
+                    if (ownerHwnd != IntPtr.Zero)
+                    {
+                        float ownerScale = GetWindowDpiScale(ownerHwnd);
+                        if (ownerScale > 0f)
+                            return ownerScale;
+                    }
+                }
+                catch
+                {
+                }
+            }
+
+            // 3. Before handle creation (e.g. Form constructor), query the monitor where the cursor is
+            float cursorScale = GetCursorMonitorDpiScale();
+            if (cursorScale > 0f)
+                return cursorScale;
+
+            return SystemDpiScale;
+        }
+
+        public static float GetWindowDpiScale(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero)
+                return 0f;
+
+            try
+            {
+                uint dpi = GetDpiForWindow(hwnd);
+                if (dpi >= 72 && dpi <= 480)
+                    return Math.Max(1.0f, Math.Min(3.0f, dpi / 96f));
+            }
+            catch
+            {
+            }
+
+            return 0f;
+        }
+
+        public static float GetCursorMonitorDpiScale()
         {
             try
             {
-                if (control != null && control.DeviceDpi > 0)
+                Point p = Cursor.Position;
+                IntPtr hMon = MonitorFromPoint(new POINT { X = p.X, Y = p.Y }, MONITOR_DEFAULTTONEAREST);
+                if (hMon != IntPtr.Zero)
                 {
-                    float s = control.DeviceDpi / 96f;
-                    return Math.Max(1.0f, Math.Min(3.0f, s));
-                }
-
-                using (var g = Graphics.FromHwnd(IntPtr.Zero))
-                {
-                    if (g.DpiX > 0)
+                    uint dx, dy;
+                    if (GetDpiForMonitor(hMon, MDT_EFFECTIVE_DPI, out dx, out dy) == 0 && dx >= 72 && dx <= 480)
                     {
-                        float s = g.DpiX / 96f;
-                        return Math.Max(1.0f, Math.Min(3.0f, s));
+                        return Math.Max(1.0f, Math.Min(3.0f, dx / 96f));
                     }
                 }
             }
@@ -186,7 +300,74 @@ namespace Smart7zLauncher
             {
             }
 
-            return 1.0f;
+            return 0f;
+        }
+
+        /// <summary>
+        /// Creates a font whose rendered pixel height matches basePt at the target monitor's dpiScale,
+        /// compensating for .NET Framework 4.8 GDI+ always interpreting GraphicsUnit.Point against SystemDpiScale.
+        /// </summary>
+        public static Font CreateScaledFont(float basePt, float dpiScale, FontStyle style = FontStyle.Regular, string family = "Microsoft JhengHei UI")
+        {
+            float sys = SystemDpiScale;
+            float effectivePt = basePt * (dpiScale / (sys > 0.1f ? sys : 1.0f));
+            effectivePt = Math.Max(6.5f, Math.Min(36f, effectivePt));
+            return new Font(family, effectivePt, style);
+        }
+
+        public static void RescaleControlFonts(Control root, float oldScale, float newScale)
+        {
+            if (root == null || oldScale <= 0.01f || newScale <= 0.01f)
+                return;
+
+            float ratio = newScale / oldScale;
+            if (Math.Abs(ratio - 1.0f) < 0.01f)
+                return;
+
+            var scaledFonts = new System.Collections.Generic.Dictionary<Font, Font>();
+            RescaleControlFontsRecursive(root, ratio, scaledFonts);
+        }
+
+        private static void RescaleControlFontsRecursive(Control ctrl, float ratio, System.Collections.Generic.Dictionary<Font, Font> cache)
+        {
+            if (ctrl == null)
+                return;
+
+            Font oldFont = ctrl.Font;
+            if (oldFont != null)
+            {
+                Font newFont;
+                if (!cache.TryGetValue(oldFont, out newFont))
+                {
+                    float nextSize = Math.Max(6.5f, Math.Min(36f, oldFont.Size * ratio));
+                    newFont = new Font(oldFont.FontFamily, nextSize, oldFont.Style, oldFont.Unit);
+                    cache[oldFont] = newFont;
+                }
+                ctrl.Font = newFont;
+            }
+
+            if (ctrl is ToolStrip strip)
+            {
+                foreach (ToolStripItem item in strip.Items)
+                {
+                    if (item.Font != null)
+                    {
+                        Font nf;
+                        if (!cache.TryGetValue(item.Font, out nf))
+                        {
+                            float nextSize = Math.Max(6.5f, Math.Min(36f, item.Font.Size * ratio));
+                            nf = new Font(item.Font.FontFamily, nextSize, item.Font.Style, item.Font.Unit);
+                            cache[item.Font] = nf;
+                        }
+                        item.Font = nf;
+                    }
+                }
+            }
+
+            foreach (Control child in ctrl.Controls)
+            {
+                RescaleControlFontsRecursive(child, ratio, cache);
+            }
         }
 
         public static int Scale(int px96, float dpiScale)

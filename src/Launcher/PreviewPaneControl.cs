@@ -171,7 +171,7 @@ namespace Smart7zLauncher
             _lblTitle = new Label
             {
                 Text = "預覽",
-                Font = new Font("Microsoft JhengHei UI", 9.25f, FontStyle.Bold),
+                Font = ModernTheme.CreateScaledFont(9.25f, _dpiScale, FontStyle.Bold),
                 ForeColor = ModernTheme.TextPrimary,
                 TextAlign = ContentAlignment.MiddleLeft,
                 AutoEllipsis = true,
@@ -259,7 +259,7 @@ namespace Smart7zLauncher
                 Dock = DockStyle.Fill,
                 AutoSize = true,
                 Text = string.Empty,
-                Font = new Font("Microsoft JhengHei UI", 8.25f),
+                Font = ModernTheme.CreateScaledFont(8.25f, _dpiScale),
                 ForeColor = ModernTheme.TextSecondary,
                 TextAlign = ContentAlignment.MiddleLeft,
                 AutoEllipsis = true
@@ -278,11 +278,11 @@ namespace Smart7zLauncher
             {
                 Dock = DockStyle.Top,
                 AutoSize = true,
-                MaximumSize = new Size(0, 60),
+                MaximumSize = new Size(0, S(96)),
                 BackColor = ModernTheme.WarningBg,
                 ForeColor = ModernTheme.WarningText,
-                Font = new Font("Microsoft JhengHei UI", 8.25f),
-                Padding = new Padding(8, 5, 8, 5),
+                Font = ModernTheme.CreateScaledFont(8.25f, _dpiScale),
+                Padding = ModernTheme.ScalePadding(8, 5, 8, 5, _dpiScale),
                 Visible = false
             };
 
@@ -292,7 +292,7 @@ namespace Smart7zLauncher
                 Dock = DockStyle.Fill,
                 BackColor = ModernTheme.Surface,
                 Visible = false,
-                Padding = new Padding(6)
+                Padding = ModernTheme.ScalePadding(6, _dpiScale)
             };
             _pictureBox = new PictureBox
             {
@@ -303,8 +303,8 @@ namespace Smart7zLauncher
             _lblImageMeta = new Label
             {
                 Dock = DockStyle.Bottom,
-                Height = 24,
-                Font = new Font("Microsoft JhengHei UI", 8.25f),
+                Height = S(24),
+                Font = ModernTheme.CreateScaledFont(8.25f, _dpiScale),
                 ForeColor = ModernTheme.TextSecondary,
                 TextAlign = ContentAlignment.MiddleCenter,
                 BackColor = ModernTheme.SurfaceAlt
@@ -320,7 +320,7 @@ namespace Smart7zLauncher
                 BorderStyle = BorderStyle.None,
                 BackColor = ModernTheme.Surface,
                 ForeColor = ModernTheme.TextPrimary,
-                Font = new Font("Consolas", 9f),
+                Font = ModernTheme.CreateScaledFont(9f, _dpiScale, FontStyle.Regular, "Consolas"),
                 WordWrap = true,
                 ScrollBars = RichTextBoxScrollBars.Both,
                 DetectUrls = false,
@@ -333,7 +333,7 @@ namespace Smart7zLauncher
                 Dock = DockStyle.Fill,
                 AutoScroll = true,
                 BackColor = ModernTheme.Surface,
-                Padding = new Padding(12),
+                Padding = ModernTheme.ScalePadding(12, _dpiScale),
                 Visible = false
             };
             _cardScrollHost.Paint += (s, e) =>
@@ -356,31 +356,31 @@ namespace Smart7zLauncher
             _lblCardTitle = new Label
             {
                 AutoSize = true,
-                Font = new Font("Microsoft JhengHei UI", 9.75f, FontStyle.Bold),
+                Font = ModernTheme.CreateScaledFont(9.75f, _dpiScale, FontStyle.Bold),
                 ForeColor = ModernTheme.TextPrimary,
-                Margin = new Padding(0, 2, 0, 6)
+                Margin = ModernTheme.ScalePadding(0, 2, 0, 6, _dpiScale)
             };
 
             _lblCardDetails = new Label
             {
                 AutoSize = true,
-                Font = new Font("Microsoft JhengHei UI", 8.75f),
+                Font = ModernTheme.CreateScaledFont(8.75f, _dpiScale),
                 ForeColor = ModernTheme.TextSecondary,
-                Margin = new Padding(0, 0, 0, 10)
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 10, _dpiScale)
             };
 
             _btnCardAction = new Button
             {
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                MinimumSize = new Size(100, 30),
-                Padding = new Padding(12, 3, 12, 3),
+                MinimumSize = ModernTheme.ScaleSize(100, 30, _dpiScale),
+                Padding = ModernTheme.ScalePadding(12, 3, 12, 3, _dpiScale),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = ModernTheme.Accent,
                 ForeColor = Color.White,
-                Font = new Font("Microsoft JhengHei UI", 8.75f, FontStyle.Bold),
+                Font = ModernTheme.CreateScaledFont(8.75f, _dpiScale, FontStyle.Bold),
                 Cursor = Cursors.Hand,
-                Margin = new Padding(0, 2, 0, 4),
+                Margin = ModernTheme.ScalePadding(0, 2, 0, 4, _dpiScale),
                 Visible = false
             };
             _btnCardAction.FlatAppearance.BorderSize = 0;

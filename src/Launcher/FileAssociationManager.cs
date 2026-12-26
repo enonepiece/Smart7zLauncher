@@ -368,7 +368,7 @@ namespace Smart7zLauncher
             StartPosition = FormStartPosition.CenterParent;
             MaximizeBox = false;
             MinimizeBox = false;
-            Font = new Font("Microsoft JhengHei UI", 9.25f);
+            Font = ModernTheme.CreateScaledFont(9.25f, dpi);
             BackColor = ModernTheme.Surface;
             ForeColor = ModernTheme.TextPrimary;
             Padding = ModernTheme.ScalePadding(18, dpi);
@@ -423,7 +423,7 @@ namespace Smart7zLauncher
                 BorderStyle = BorderStyle.FixedSingle,
                 BackColor = ModernTheme.SidebarBg,
                 ForeColor = ModernTheme.TextPrimary,
-                Font = new Font("Segoe UI", 9.75f),
+                Font = ModernTheme.CreateScaledFont(9.75f, dpi, FontStyle.Regular, "Segoe UI"),
                 Margin = ModernTheme.ScalePadding(0, 0, 0, 10, dpi)
             };
 
@@ -461,7 +461,7 @@ namespace Smart7zLauncher
                 MaximumSize = new Size(S(430), 0),
                 Text = "Windows 11 提醒：套用後若雙擊 .zip 仍由檔案總管開啟，請點下方「Windows 預設應用程式」指定 Smart7zLauncher。",
                 ForeColor = ModernTheme.TextSecondary,
-                Font = new Font("Microsoft JhengHei UI", 8.5f)
+                Font = ModernTheme.CreateScaledFont(8.5f, dpi)
             };
             notePanel.Controls.Add(lblNote);
 
@@ -470,7 +470,7 @@ namespace Smart7zLauncher
                 AutoSize = true,
                 MaximumSize = new Size(contentW, 0),
                 ForeColor = ModernTheme.Accent,
-                Font = new Font("Microsoft JhengHei UI", 8.5f),
+                Font = ModernTheme.CreateScaledFont(8.5f, dpi),
                 Margin = ModernTheme.ScalePadding(0, 0, 0, 8, dpi)
             };
 
@@ -493,7 +493,7 @@ namespace Smart7zLauncher
                 FlatStyle = FlatStyle.Flat,
                 BackColor = ModernTheme.Accent,
                 ForeColor = Color.White,
-                Font = new Font("Microsoft JhengHei UI", 9f, FontStyle.Bold),
+                Font = ModernTheme.CreateScaledFont(9f, dpi, FontStyle.Bold),
                 Cursor = Cursors.Hand,
                 Margin = ModernTheme.ScalePadding(0, 0, 8, 4, dpi)
             };
@@ -563,7 +563,7 @@ namespace Smart7zLauncher
             {
                 Text = "Windows 11 原生右鍵選單 (Sparse Package)",
                 AutoSize = true,
-                Font = new Font("Microsoft JhengHei UI", 9f, FontStyle.Bold),
+                Font = ModernTheme.CreateScaledFont(9f, dpi, FontStyle.Bold),
                 ForeColor = ModernTheme.TextPrimary,
                 Margin = ModernTheme.ScalePadding(0, 0, 0, 4, dpi)
             };
@@ -573,7 +573,7 @@ namespace Smart7zLauncher
                 Text = GetWin11MenuStatusText(),
                 AutoSize = true,
                 MaximumSize = new Size(S(426), 0),
-                Font = new Font("Microsoft JhengHei UI", 8.25f),
+                Font = ModernTheme.CreateScaledFont(8.25f, dpi),
                 ForeColor = Win11ContextMenuRegistrar.IsRegistered() ? Color.FromArgb(22, 130, 68) : ModernTheme.TextSecondary,
                 Margin = ModernTheme.ScalePadding(0, 0, 0, 8, dpi)
             };
@@ -597,7 +597,7 @@ namespace Smart7zLauncher
                 FlatStyle = FlatStyle.Flat,
                 BackColor = ModernTheme.Surface,
                 ForeColor = ModernTheme.Accent,
-                Font = new Font("Microsoft JhengHei UI", 8.5f, FontStyle.Bold),
+                Font = ModernTheme.CreateScaledFont(8.5f, dpi, FontStyle.Bold),
                 Cursor = Cursors.Hand,
                 Margin = ModernTheme.ScalePadding(0, 0, 12, 2, dpi)
             };

@@ -198,7 +198,7 @@ namespace Smart7zLauncher
             StartPosition = FormStartPosition.CenterParent;
             MaximizeBox = false;
             MinimizeBox = false;
-            Font = new Font("Microsoft JhengHei UI", 9.25f);
+            Font = ModernTheme.CreateScaledFont(9.25f, _dpiScale);
             BackColor = ModernTheme.Surface;
             ForeColor = ModernTheme.TextPrimary;
             Padding = ModernTheme.ScalePadding(18, _dpiScale);
@@ -324,7 +324,7 @@ namespace Smart7zLauncher
                 FlatStyle = FlatStyle.Flat,
                 BackColor = primary ? ModernTheme.Accent : ModernTheme.SurfaceAlt,
                 ForeColor = primary ? Color.White : ModernTheme.TextPrimary,
-                Font = primary ? new Font("Microsoft JhengHei UI", 9f, FontStyle.Bold) : Font,
+                Font = primary ? ModernTheme.CreateScaledFont(9f, _dpiScale, FontStyle.Bold) : Font,
                 Cursor = Cursors.Hand,
                 Margin = ModernTheme.ScalePadding(0, 0, 6, 0, _dpiScale)
             };

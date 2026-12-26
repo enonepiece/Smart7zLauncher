@@ -212,6 +212,11 @@ namespace Smart7zLauncher
 
             Shown += async (s, e) =>
             {
+                float actualDpi = ModernTheme.GetDpiScale(this);
+                if (Math.Abs(actualDpi - _dpiScale) >= 0.01f)
+                {
+                    ApplyDpiScale(actualDpi, rescaleWindowSize: true);
+                }
                 ModernTheme.ClampFormToWorkingArea(this);
                 ApplySavedSplitters();
                 _ = SevenZipUpdateChecker.CheckForUpdateAsync(this, _sevenZip.CliPath, isManual: false);
@@ -244,8 +249,13 @@ namespace Smart7zLauncher
 
         private void OnFormDpiChanged(object sender, DpiChangedEventArgs e)
         {
-            float oldScale = _dpiScale;
             float newScale = Math.Max(1.0f, Math.Min(3.0f, e.DeviceDpiNew / 96f));
+            ApplyDpiScale(newScale, rescaleWindowSize: false);
+        }
+
+        private void ApplyDpiScale(float newScale, bool rescaleWindowSize)
+        {
+            float oldScale = _dpiScale;
             if (Math.Abs(newScale - oldScale) < 0.01f)
                 return;
 
@@ -255,6 +265,19 @@ namespace Smart7zLauncher
             SuspendLayout();
             try
             {
+                // Rescale all control & ToolStrip fonts so text physically scales to the target monitor's DPI
+                ModernTheme.RescaleControlFonts(this, oldScale, newScale);
+
+                if (rescaleWindowSize && WindowState == FormWindowState.Normal)
+                {
+                    MinimumSize = new Size(S(680), S(420));
+                    Size = new Size(S(_uiSettings.WindowWidth), S(_uiSettings.WindowHeight));
+                }
+                else
+                {
+                    MinimumSize = new Size(S(680), S(420));
+                }
+
                 int tbIconPx = S(20);
                 _toolStrip.ImageScalingSize = new Size(tbIconPx, tbIconPx);
                 _toolStrip.Padding = ModernTheme.ScalePadding(10, 6, 10, 6, _dpiScale);
@@ -322,7 +345,7 @@ namespace Smart7zLauncher
                 WindowState = FormWindowState.Maximized;
             MinimumSize = new Size(S(680), S(420));
             StartPosition = FormStartPosition.CenterScreen;
-            Font = new Font("Microsoft JhengHei UI", 9.25f, FontStyle.Regular);
+            Font = ModernTheme.CreateScaledFont(9.25f, _dpiScale);
             BackColor = ModernTheme.SurfaceAlt;
             ForeColor = ModernTheme.TextPrimary;
             AllowDrop = true;
@@ -359,7 +382,7 @@ namespace Smart7zLauncher
             _btnCompress.Click += async (s, e) => await OpenCreateArchiveDialogAsync();
 
             _btnSmartExtract = CreateToolbarButton("智慧解壓", "自動判斷單一資料夾並修正編碼後解壓", "smart", Color.White, true, ToolStripItemDisplayStyle.ImageAndText, tbIconPx);
-            _btnSmartExtract.Font = new Font("Microsoft JhengHei UI", 9.25f, FontStyle.Bold);
+            _btnSmartExtract.Font = ModernTheme.CreateScaledFont(9.25f, _dpiScale, FontStyle.Bold);
             _btnSmartExtract.Click += async (s, e) => await RunSmartExtractAsync();
 
             // Extract Dropdown (Icon-only)
