@@ -37,6 +37,7 @@ namespace Smart7zLauncher
         public event EventHandler RequestPasswordPrompt;
 
         private readonly ToolTip _toolTip = new ToolTip();
+        private float _dpiScale = 1.0f;
         private Panel _headerPanel;
         private PictureBox _headerIcon;
         private Label _lblTitle;
@@ -76,8 +77,52 @@ namespace Smart7zLauncher
         public PreviewPaneControl()
         {
             BackColor = ModernTheme.SidebarBg;
+            _dpiScale = ModernTheme.GetDpiScale(this);
             InitializeComponents();
             ShowEmpty("選取檔案以即時預覽內容");
+        }
+
+        private int S(int px96) => ModernTheme.Scale(px96, _dpiScale);
+
+        public void ApplyDpiScale(float dpiScale)
+        {
+            _dpiScale = Math.Max(1.0f, Math.Min(3.0f, dpiScale));
+            if (_headerPanel == null)
+                return;
+
+            SuspendLayout();
+            try
+            {
+                _headerPanel.MinimumSize = new Size(0, S(38));
+                _headerPanel.Padding = ModernTheme.ScalePadding(10, 6, 8, 6, _dpiScale);
+                _headerIcon.Size = new Size(S(20), S(20));
+
+                int btnPx = S(28);
+                int iconPx = S(16);
+                _btnCopyText.Size = new Size(btnPx, btnPx);
+                var oldCopy = _btnCopyText.Image;
+                _btnCopyText.Image = ModernTheme.CreateToolbarIcon("copy", ModernTheme.TextPrimary, iconPx);
+                oldCopy?.Dispose();
+
+                _btnExternalOpen.Size = new Size(btnPx, btnPx);
+                var oldExt = _btnExternalOpen.Image;
+                _btnExternalOpen.Image = ModernTheme.CreateToolbarIcon("external", ModernTheme.TextPrimary, iconPx);
+                oldExt?.Dispose();
+
+                _footerPanel.MinimumSize = new Size(0, S(26));
+                _footerPanel.Padding = ModernTheme.ScalePadding(10, 4, 10, 4, _dpiScale);
+                _lblImageMeta.Height = Math.Max(S(24), _lblImageMeta.Font.Height + S(8));
+                _lblBanner.MaximumSize = new Size(0, S(96));
+                _lblBanner.Padding = ModernTheme.ScalePadding(8, 5, 8, 5, _dpiScale);
+                _contentPanel.Padding = ModernTheme.ScalePadding(6, _dpiScale);
+                _cardScrollHost.Padding = ModernTheme.ScalePadding(12, _dpiScale);
+                _btnCardAction.MinimumSize = new Size(S(100), S(30));
+                _btnCardAction.Padding = ModernTheme.ScalePadding(12, 3, 12, 3, _dpiScale);
+            }
+            finally
+            {
+                ResumeLayout(true);
+            }
         }
 
         private void InitializeComponents()
@@ -197,9 +242,11 @@ namespace Smart7zLauncher
             _footerPanel = new Panel
             {
                 Dock = DockStyle.Bottom,
-                Height = 26,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                MinimumSize = new Size(0, S(26)),
                 BackColor = ModernTheme.SurfaceAlt,
-                Padding = new Padding(10, 0, 10, 0)
+                Padding = ModernTheme.ScalePadding(10, 4, 10, 4, _dpiScale)
             };
             _footerPanel.Paint += (s, e) =>
             {
@@ -210,6 +257,7 @@ namespace Smart7zLauncher
             _lblFooter = new Label
             {
                 Dock = DockStyle.Fill,
+                AutoSize = true,
                 Text = string.Empty,
                 Font = new Font("Microsoft JhengHei UI", 8.25f),
                 ForeColor = ModernTheme.TextSecondary,

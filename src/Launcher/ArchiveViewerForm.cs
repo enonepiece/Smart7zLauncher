@@ -108,6 +108,9 @@ namespace Smart7zLauncher
         private CancellationTokenSource _iconLoadCts;
         private Task<Tuple<string, ArchiveListResult>> _preloadTask;
         private string _preloadArchivePath;
+        private float _dpiScale = 1.0f;
+
+        private int S(int px96) => ModernTheme.Scale(px96, _dpiScale);
 
         private string _currentArchivePath;
         private string _currentFolder = string.Empty;
@@ -143,6 +146,7 @@ namespace Smart7zLauncher
 
         // Navigation Bar
         private Panel _navPanel;
+        private TableLayoutPanel _navTable;
         private Button _btnUp;
         private TextBox _txtPath;
         private TextBox _txtSearch;
@@ -196,13 +200,19 @@ namespace Smart7zLauncher
             };
 
             SuspendLayout();
+            _dpiScale = ModernTheme.GetDpiScale(this);
             InitializeImageList();
             InitializeComponents();
             ResumeLayout(false);
             ApplyExplorerTheme();
 
+            DpiChanged += OnFormDpiChanged;
+
+            Load += (s, e) => ModernTheme.ClampFormToWorkingArea(this);
+
             Shown += async (s, e) =>
             {
+                ModernTheme.ClampFormToWorkingArea(this);
                 ApplySavedSplitters();
                 _ = SevenZipUpdateChecker.CheckForUpdateAsync(this, _sevenZip.CliPath, isManual: false);
                 if (!string.IsNullOrWhiteSpace(initialArchivePath) && File.Exists(initialArchivePath))
@@ -220,14 +230,78 @@ namespace Smart7zLauncher
 
         private void InitializeImageList()
         {
-            _imageList.ImageSize = new Size(18, 18);
+            int iconPx = S(18);
+            _imageList.Images.Clear();
+            _imageList.ImageSize = new Size(iconPx, iconPx);
             _imageList.ColorDepth = ColorDepth.Depth32Bit;
-            _imageList.Images.Add("archive", ModernTheme.CreateFileTypeIcon("archive", 18));
-            _imageList.Images.Add("folder", ModernTheme.CreateFileTypeIcon("folder", 18));
-            _imageList.Images.Add("image", ModernTheme.CreateFileTypeIcon("image", 18));
-            _imageList.Images.Add("text", ModernTheme.CreateFileTypeIcon("text", 18));
-            _imageList.Images.Add("locked", ModernTheme.CreateFileTypeIcon("locked", 18));
-            _imageList.Images.Add("file", ModernTheme.CreateFileTypeIcon("file", 18));
+            _imageList.Images.Add("archive", ModernTheme.CreateFileTypeIcon("archive", iconPx));
+            _imageList.Images.Add("folder", ModernTheme.CreateFileTypeIcon("folder", iconPx));
+            _imageList.Images.Add("image", ModernTheme.CreateFileTypeIcon("image", iconPx));
+            _imageList.Images.Add("text", ModernTheme.CreateFileTypeIcon("text", iconPx));
+            _imageList.Images.Add("locked", ModernTheme.CreateFileTypeIcon("locked", iconPx));
+            _imageList.Images.Add("file", ModernTheme.CreateFileTypeIcon("file", iconPx));
+        }
+
+        private void OnFormDpiChanged(object sender, DpiChangedEventArgs e)
+        {
+            float oldScale = _dpiScale;
+            float newScale = Math.Max(1.0f, Math.Min(3.0f, e.DeviceDpiNew / 96f));
+            if (Math.Abs(newScale - oldScale) < 0.01f)
+                return;
+
+            float ratio = newScale / oldScale;
+            _dpiScale = newScale;
+
+            SuspendLayout();
+            try
+            {
+                int tbIconPx = S(20);
+                _toolStrip.ImageScalingSize = new Size(tbIconPx, tbIconPx);
+                _toolStrip.Padding = ModernTheme.ScalePadding(10, 6, 10, 6, _dpiScale);
+
+                ReplaceToolbarImage(_btnOpen, ModernTheme.CreateToolbarIcon("open", ModernTheme.TextPrimary, tbIconPx));
+                ReplaceToolbarImage(_btnCompress, ModernTheme.CreateToolbarIcon("compress", ModernTheme.TextPrimary, tbIconPx));
+                ReplaceToolbarImage(_btnSmartExtract, ModernTheme.CreateToolbarIcon("smart", Color.White, tbIconPx));
+                ReplaceToolbarImage(_ddExtract, ModernTheme.CreateToolbarIcon("extract", ModernTheme.TextPrimary, tbIconPx));
+                ReplaceToolbarImage(_ddEncoding, ModernTheme.CreateToolbarIcon("encoding", ModernTheme.TextPrimary, tbIconPx));
+                ReplaceToolbarImage(_ddOptions, ModernTheme.CreateToolbarIcon("options", ModernTheme.TextPrimary, tbIconPx));
+
+                _navPanel.Padding = ModernTheme.ScalePadding(10, 6, 10, 6, _dpiScale);
+                if (_navTable != null && _navTable.ColumnStyles.Count >= 3)
+                    _navTable.ColumnStyles[2] = new ColumnStyle(SizeType.Absolute, S(220));
+
+                var oldUpImg = _btnUp.Image;
+                _btnUp.Image = ModernTheme.CreateToolbarIcon("up", ModernTheme.TextPrimary, S(16));
+                oldUpImg?.Dispose();
+                _btnUp.Size = new Size(S(32), S(28));
+                _btnClearSearch.Width = S(24);
+
+                _outerSplit.SplitterWidth = S(4);
+                _leftSplit.SplitterWidth = S(4);
+                _treeView.ItemHeight = Math.Max(S(26), _treeView.Font.Height + S(8));
+                _treeView.Indent = S(18);
+
+                foreach (ColumnHeader col in _listView.Columns)
+                {
+                    col.Width = Math.Max(S(48), (int)Math.Round(col.Width * ratio));
+                }
+
+                _previewPane?.ApplyDpiScale(_dpiScale);
+                InitializeImageList();
+                PopulateListView();
+            }
+            finally
+            {
+                ResumeLayout(true);
+            }
+        }
+
+        private static void ReplaceToolbarImage(ToolStripItem item, Image newImage)
+        {
+            if (item == null) return;
+            var old = item.Image;
+            item.Image = newImage;
+            old?.Dispose();
         }
 
         private void InitializeComponents()
@@ -243,10 +317,10 @@ namespace Smart7zLauncher
                 Icon = ModernTheme.CreateAppIcon();
             }
 
-            Size = new Size(_uiSettings.WindowWidth, _uiSettings.WindowHeight);
+            Size = new Size(S(_uiSettings.WindowWidth), S(_uiSettings.WindowHeight));
             if (_uiSettings.WindowMaximized)
                 WindowState = FormWindowState.Maximized;
-            MinimumSize = new Size(820, 520);
+            MinimumSize = new Size(S(680), S(420));
             StartPosition = FormStartPosition.CenterScreen;
             Font = new Font("Microsoft JhengHei UI", 9.25f, FontStyle.Regular);
             BackColor = ModernTheme.SurfaceAlt;
@@ -265,6 +339,7 @@ namespace Smart7zLauncher
             };
 
             // --- Simplified Top Fluent Toolbar ---
+            int tbIconPx = S(20);
             _toolStrip = new ToolStrip
             {
                 Dock = DockStyle.Top,
@@ -272,18 +347,18 @@ namespace Smart7zLauncher
                 GripStyle = ToolStripGripStyle.Hidden,
                 Renderer = new FluentToolStripRenderer(),
                 BackColor = ModernTheme.Surface,
-                Padding = new Padding(10, 6, 10, 6),
-                ImageScalingSize = new Size(20, 20),
+                Padding = ModernTheme.ScalePadding(10, 6, 10, 6, _dpiScale),
+                ImageScalingSize = new Size(tbIconPx, tbIconPx),
                 CanOverflow = false
             };
 
-            _btnOpen = CreateToolbarButton("開啟", "開啟壓縮檔 (Ctrl+O)", "open", ModernTheme.TextPrimary, false, ToolStripItemDisplayStyle.Image);
+            _btnOpen = CreateToolbarButton("開啟", "開啟壓縮檔 (Ctrl+O)", "open", ModernTheme.TextPrimary, false, ToolStripItemDisplayStyle.Image, tbIconPx);
             _btnOpen.Click += (s, e) => PromptOpenArchive();
 
-            _btnCompress = CreateToolbarButton("建立壓縮檔", "建立新壓縮檔 (Ctrl+N)", "compress", ModernTheme.TextPrimary, false, ToolStripItemDisplayStyle.Image);
+            _btnCompress = CreateToolbarButton("建立壓縮檔", "建立新壓縮檔 (Ctrl+N)", "compress", ModernTheme.TextPrimary, false, ToolStripItemDisplayStyle.Image, tbIconPx);
             _btnCompress.Click += async (s, e) => await OpenCreateArchiveDialogAsync();
 
-            _btnSmartExtract = CreateToolbarButton("智慧解壓", "自動判斷單一資料夾並修正編碼後解壓", "smart", Color.White, true, ToolStripItemDisplayStyle.ImageAndText);
+            _btnSmartExtract = CreateToolbarButton("智慧解壓", "自動判斷單一資料夾並修正編碼後解壓", "smart", Color.White, true, ToolStripItemDisplayStyle.ImageAndText, tbIconPx);
             _btnSmartExtract.Font = new Font("Microsoft JhengHei UI", 9.25f, FontStyle.Bold);
             _btnSmartExtract.Click += async (s, e) => await RunSmartExtractAsync();
 
@@ -291,10 +366,10 @@ namespace Smart7zLauncher
             _ddExtract = new ToolStripDropDownButton()
             {
                 ToolTipText = "解壓縮與測試選項",
-                Image = ModernTheme.CreateToolbarIcon("extract", ModernTheme.TextPrimary, 20),
+                Image = ModernTheme.CreateToolbarIcon("extract", ModernTheme.TextPrimary, tbIconPx),
                 DisplayStyle = ToolStripItemDisplayStyle.Image,
-                Padding = new Padding(6, 4, 6, 4),
-                Margin = new Padding(2, 0, 2, 0)
+                Padding = ModernTheme.ScalePadding(6, 4, 6, 4, _dpiScale),
+                Margin = ModernTheme.ScalePadding(2, 0, 2, 0, _dpiScale)
             };
             _miSmartExtract = new ToolStripMenuItem("智慧解壓縮（自動判斷資料夾）");
             _miSmartExtract.Click += async (s, e) => await RunSmartExtractAsync();
@@ -330,11 +405,11 @@ namespace Smart7zLauncher
             _ddEncoding = new ToolStripDropDownButton("自動")
             {
                 ToolTipText = "切換檔名編碼",
-                Image = ModernTheme.CreateToolbarIcon("encoding", ModernTheme.TextPrimary, 20),
+                Image = ModernTheme.CreateToolbarIcon("encoding", ModernTheme.TextPrimary, tbIconPx),
                 DisplayStyle = ToolStripItemDisplayStyle.ImageAndText,
                 TextImageRelation = TextImageRelation.ImageBeforeText,
-                Padding = new Padding(6, 4, 6, 4),
-                Margin = new Padding(2, 0, 2, 0)
+                Padding = ModernTheme.ScalePadding(6, 4, 6, 4, _dpiScale),
+                Margin = ModernTheme.ScalePadding(2, 0, 2, 0, _dpiScale)
             };
 
             for (int i = 0; i < EncodingOptions.Length; i++)
@@ -356,10 +431,10 @@ namespace Smart7zLauncher
             _ddOptions = new ToolStripDropDownButton()
             {
                 ToolTipText = "選項與設定",
-                Image = ModernTheme.CreateToolbarIcon("options", ModernTheme.TextPrimary, 20),
+                Image = ModernTheme.CreateToolbarIcon("options", ModernTheme.TextPrimary, tbIconPx),
                 DisplayStyle = ToolStripItemDisplayStyle.Image,
-                Padding = new Padding(6, 4, 6, 4),
-                Margin = new Padding(2, 0, 2, 0),
+                Padding = ModernTheme.ScalePadding(6, 4, 6, 4, _dpiScale),
+                Margin = ModernTheme.ScalePadding(2, 0, 2, 0, _dpiScale),
                 Alignment = ToolStripItemAlignment.Right
             };
 
@@ -448,10 +523,10 @@ namespace Smart7zLauncher
             _navPanel = new Panel
             {
                 Dock = DockStyle.Top,
-                AutoSize = false,
-                Height = 38,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 BackColor = ModernTheme.SurfaceAlt,
-                Padding = new Padding(10, 5, 10, 5)
+                Padding = ModernTheme.ScalePadding(10, 6, 10, 6, _dpiScale)
             };
             _navPanel.Paint += (s, e) =>
             {
@@ -459,27 +534,29 @@ namespace Smart7zLauncher
                     e.Graphics.DrawLine(pen, 0, _navPanel.Height - 1, _navPanel.Width, _navPanel.Height - 1);
             };
 
-            var navTable = new TableLayoutPanel
+            _navTable = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 ColumnCount = 3,
                 RowCount = 1,
                 Margin = new Padding(0),
                 Padding = new Padding(0)
             };
-            navTable.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            navTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            navTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 220f));
-            navTable.RowStyles.Add(new RowStyle(SizeType.Absolute, 28f));
+            _navTable.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _navTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            _navTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, S(220)));
+            _navTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             _btnUp = new Button
             {
                 Text = string.Empty,
-                Image = ModernTheme.CreateToolbarIcon("up", ModernTheme.TextPrimary, 16),
+                Image = ModernTheme.CreateToolbarIcon("up", ModernTheme.TextPrimary, S(16)),
                 ImageAlign = ContentAlignment.MiddleCenter,
-                Size = new Size(30, 26),
+                Size = new Size(S(32), S(28)),
                 Padding = new Padding(0),
-                Margin = new Padding(0, 1, 8, 1),
+                Margin = ModernTheme.ScalePadding(0, 1, 8, 1, _dpiScale),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = ModernTheme.Surface,
                 ForeColor = ModernTheme.TextPrimary,
@@ -495,10 +572,12 @@ namespace Smart7zLauncher
             var pathBorder = new Panel
             {
                 Dock = DockStyle.Fill,
-                Height = 26,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                MinimumSize = new Size(0, S(28)),
                 BackColor = ModernTheme.Surface,
-                Padding = new Padding(8, 4, 8, 2),
-                Margin = new Padding(0, 1, 8, 1)
+                Padding = ModernTheme.ScalePadding(8, 5, 8, 4, _dpiScale),
+                Margin = ModernTheme.ScalePadding(0, 1, 8, 1, _dpiScale)
             };
             pathBorder.Paint += (s, e) =>
             {
@@ -518,10 +597,12 @@ namespace Smart7zLauncher
             var searchBorder = new Panel
             {
                 Dock = DockStyle.Fill,
-                Height = 26,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                MinimumSize = new Size(0, S(28)),
                 BackColor = ModernTheme.Surface,
-                Padding = new Padding(8, 4, 4, 2),
-                Margin = new Padding(0, 1, 0, 1)
+                Padding = ModernTheme.ScalePadding(8, 5, 4, 4, _dpiScale),
+                Margin = ModernTheme.ScalePadding(0, 1, 0, 1, _dpiScale)
             };
             searchBorder.Paint += (s, e) =>
             {
@@ -533,7 +614,7 @@ namespace Smart7zLauncher
             {
                 Text = "×",
                 Dock = DockStyle.Right,
-                Width = 22,
+                Width = S(24),
                 FlatStyle = FlatStyle.Flat,
                 ForeColor = ModernTheme.TextSecondary,
                 BackColor = ModernTheme.Surface,
@@ -561,17 +642,17 @@ namespace Smart7zLauncher
             searchBorder.Controls.Add(_txtSearch);
             searchBorder.Controls.Add(_btnClearSearch);
 
-            navTable.Controls.Add(_btnUp, 0, 0);
-            navTable.Controls.Add(pathBorder, 1, 0);
-            navTable.Controls.Add(searchBorder, 2, 0);
-            _navPanel.Controls.Add(navTable);
+            _navTable.Controls.Add(_btnUp, 0, 0);
+            _navTable.Controls.Add(pathBorder, 1, 0);
+            _navTable.Controls.Add(searchBorder, 2, 0);
+            _navPanel.Controls.Add(_navTable);
 
             // --- Clean Layout: Left (Top: TreeView, Bottom: PreviewPane) | Right (Full-height ListView) ---
             _outerSplit = new SplitContainer
             {
                 Dock = DockStyle.Fill,
                 Orientation = Orientation.Vertical,
-                SplitterWidth = 4,
+                SplitterWidth = S(4),
                 BackColor = ModernTheme.Border
             };
 
@@ -579,7 +660,7 @@ namespace Smart7zLauncher
             {
                 Dock = DockStyle.Fill,
                 Orientation = Orientation.Horizontal,
-                SplitterWidth = 4,
+                SplitterWidth = S(4),
                 BackColor = ModernTheme.Border
             };
             _leftSplit.Panel2Collapsed = !_previewVisible;
@@ -591,8 +672,8 @@ namespace Smart7zLauncher
                 HideSelection = false,
                 FullRowSelect = true,
                 ShowLines = false,
-                ItemHeight = 26,
-                Indent = 18,
+                ItemHeight = Math.Max(S(26), Font.Height + S(8)),
+                Indent = S(18),
                 ImageList = _imageList,
                 BackColor = ModernTheme.SidebarBg,
                 ForeColor = ModernTheme.TextPrimary
@@ -601,6 +682,7 @@ namespace Smart7zLauncher
             _treeView.ItemDrag += OnTreeViewItemDrag;
 
             _previewPane = new PreviewPaneControl { Dock = DockStyle.Fill };
+            _previewPane.ApplyDpiScale(_dpiScale);
             _previewPane.RequestExternalOpen += async (s, e) => await ActivateSelectedItemAsync();
             _previewPane.RequestPasswordPrompt += async (s, e) => await PromptAndSetPasswordAsync(retryPreviewAfter: true);
 
@@ -627,12 +709,12 @@ namespace Smart7zLauncher
             _listView.DragDrop += OnArchiveDragDrop;
             _listView.ItemDrag += OnListViewItemDrag;
 
-            _listView.Columns.Add("名稱", 320, HorizontalAlignment.Left);
-            _listView.Columns.Add("大小", 96, HorizontalAlignment.Right);
-            _listView.Columns.Add("壓縮大小", 96, HorizontalAlignment.Right);
-            _listView.Columns.Add("修改日期", 148, HorizontalAlignment.Left);
-            _listView.Columns.Add("屬性", 76, HorizontalAlignment.Center);
-            _listView.Columns.Add("CRC", 90, HorizontalAlignment.Center);
+            _listView.Columns.Add("名稱", S(320), HorizontalAlignment.Left);
+            _listView.Columns.Add("大小", S(96), HorizontalAlignment.Right);
+            _listView.Columns.Add("壓縮大小", S(96), HorizontalAlignment.Right);
+            _listView.Columns.Add("修改日期", S(148), HorizontalAlignment.Left);
+            _listView.Columns.Add("屬性", S(76), HorizontalAlignment.Center);
+            _listView.Columns.Add("CRC", S(90), HorizontalAlignment.Center);
 
             _listView.ColumnClick += OnListColumnClick;
             _listView.ItemActivate += async (s, e) => await ActivateSelectedItemAsync();
@@ -700,24 +782,25 @@ namespace Smart7zLauncher
             _ddEncoding.Text = EncodingOptions[index].ShortLabel;
         }
 
-        private static ToolStripButton CreateToolbarButton(
+        private ToolStripButton CreateToolbarButton(
             string text,
             string tooltip,
             string iconKey,
             Color iconColor,
             bool isPrimary,
-            ToolStripItemDisplayStyle displayStyle)
+            ToolStripItemDisplayStyle displayStyle,
+            int iconPx)
         {
             return new ToolStripButton(displayStyle == ToolStripItemDisplayStyle.Image ? string.Empty : text)
             {
                 ToolTipText = tooltip,
-                Image = ModernTheme.CreateToolbarIcon(iconKey, iconColor, 20),
+                Image = ModernTheme.CreateToolbarIcon(iconKey, iconColor, iconPx),
                 DisplayStyle = displayStyle,
                 TextImageRelation = TextImageRelation.ImageBeforeText,
                 Padding = displayStyle == ToolStripItemDisplayStyle.Image
-                    ? new Padding(6, 4, 6, 4)
-                    : new Padding(8, 4, 10, 4),
-                Margin = new Padding(2, 0, 2, 0),
+                    ? ModernTheme.ScalePadding(6, 4, 6, 4, _dpiScale)
+                    : ModernTheme.ScalePadding(8, 4, 10, 4, _dpiScale),
+                Margin = ModernTheme.ScalePadding(2, 0, 2, 0, _dpiScale),
                 Tag = isPrimary ? "primary" : null
             };
         }
@@ -1547,13 +1630,15 @@ namespace Smart7zLauncher
             {
                 dlg.Text = "壓縮檔註解 - " + Path.GetFileName(_currentArchivePath);
                 dlg.AutoScaleMode = AutoScaleMode.Dpi;
-                dlg.Size = new Size(480, 320);
-                dlg.MinimumSize = new Size(340, 220);
+                dlg.Size = new Size(S(480), S(320));
+                dlg.MinimumSize = new Size(S(340), S(220));
                 dlg.StartPosition = FormStartPosition.CenterParent;
                 dlg.Font = Font;
                 dlg.BackColor = ModernTheme.Surface;
-                dlg.Padding = new Padding(12);
+                dlg.ForeColor = ModernTheme.TextPrimary;
+                dlg.Padding = ModernTheme.ScalePadding(12, _dpiScale);
                 dlg.HandleCreated += (s, e) => ModernTheme.ApplyModernTitleBar(dlg.Handle);
+                dlg.Shown += (s, e) => ModernTheme.ClampFormToWorkingArea(dlg);
 
                 var txt = new TextBox
                 {
@@ -1562,6 +1647,7 @@ namespace Smart7zLauncher
                     ReadOnly = true,
                     ScrollBars = ScrollBars.Vertical,
                     BackColor = ModernTheme.SidebarBg,
+                    ForeColor = ModernTheme.TextPrimary,
                     Text = string.IsNullOrWhiteSpace(comment) ? "（此壓縮檔沒有註解）" : comment
                 };
                 dlg.Controls.Add(txt);
@@ -1590,22 +1676,25 @@ namespace Smart7zLauncher
                 dlg.AutoScaleMode = AutoScaleMode.Dpi;
                 dlg.AutoSize = true;
                 dlg.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-                dlg.MinimumSize = new Size(380, 0);
+                dlg.MinimumSize = new Size(S(380), 0);
                 dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
                 dlg.StartPosition = FormStartPosition.CenterParent;
                 dlg.MaximizeBox = false;
                 dlg.MinimizeBox = false;
                 dlg.Font = Font;
                 dlg.BackColor = ModernTheme.Surface;
-                dlg.Padding = new Padding(18);
+                dlg.ForeColor = ModernTheme.TextPrimary;
+                dlg.Padding = ModernTheme.ScalePadding(18, _dpiScale);
                 dlg.HandleCreated += (s, e) => ModernTheme.ApplyModernTitleBar(dlg.Handle);
+                dlg.Shown += (s, e) => ModernTheme.ClampFormToWorkingArea(dlg);
 
                 var panel = new TableLayoutPanel { ColumnCount = 1, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill };
-                var lbl = new Label { Text = prompt, AutoSize = true, Margin = new Padding(0, 0, 0, 8) };
-                var txt = new TextBox { Width = 350, Text = initialValue ?? string.Empty, Margin = new Padding(0, 0, 0, 12) };
+                var lbl = new Label { Text = prompt, AutoSize = true, MaximumSize = new Size(S(360), 0), Margin = ModernTheme.ScalePadding(0, 0, 0, 8, _dpiScale) };
+                var txt = new TextBox { Width = S(350), Text = initialValue ?? string.Empty, Margin = ModernTheme.ScalePadding(0, 0, 0, 12, _dpiScale) };
                 var row = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, Dock = DockStyle.Fill };
-                var btnCancel = new Button { Text = "取消", DialogResult = DialogResult.Cancel, AutoSize = true, MinimumSize = new Size(74, 28) };
-                var btnOk = new Button { Text = "確定", DialogResult = DialogResult.OK, AutoSize = true, MinimumSize = new Size(74, 28), BackColor = ModernTheme.Accent, ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 0, 8, 0) };
+                var btnCancel = new Button { Text = "取消", DialogResult = DialogResult.Cancel, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(S(76), S(30)), Padding = ModernTheme.ScalePadding(10, 2, 10, 2, _dpiScale), FlatStyle = FlatStyle.Flat, BackColor = ModernTheme.SurfaceAlt, ForeColor = ModernTheme.TextPrimary };
+                btnCancel.FlatAppearance.BorderColor = ModernTheme.Border;
+                var btnOk = new Button { Text = "確定", DialogResult = DialogResult.OK, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(S(76), S(30)), Padding = ModernTheme.ScalePadding(10, 2, 10, 2, _dpiScale), BackColor = ModernTheme.Accent, ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Margin = ModernTheme.ScalePadding(0, 0, 8, 0, _dpiScale) };
                 btnOk.FlatAppearance.BorderSize = 0;
                 row.Controls.Add(btnCancel); row.Controls.Add(btnOk);
                 panel.Controls.Add(lbl); panel.Controls.Add(txt); panel.Controls.Add(row);
@@ -1692,101 +1781,7 @@ namespace Smart7zLauncher
 
         private string ShowPasswordDialog(string title, string prompt, string initialValue = null)
         {
-            using (var dlg = new Form())
-            {
-                dlg.Text = title;
-                dlg.AutoScaleMode = AutoScaleMode.Dpi;
-                dlg.AutoSize = true;
-                dlg.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-                dlg.MinimumSize = new Size(380, 0);
-                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
-                dlg.StartPosition = FormStartPosition.CenterParent;
-                dlg.MaximizeBox = false;
-                dlg.MinimizeBox = false;
-                dlg.Font = Font;
-                dlg.BackColor = ModernTheme.Surface;
-                dlg.Padding = new Padding(18);
-                dlg.HandleCreated += (s, e) => ModernTheme.ApplyModernTitleBar(dlg.Handle);
-
-                var panel = new TableLayoutPanel
-                {
-                    ColumnCount = 1,
-                    AutoSize = true,
-                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                    Dock = DockStyle.Fill,
-                    Margin = new Padding(0)
-                };
-
-                var lbl = new Label
-                {
-                    Text = prompt,
-                    AutoSize = true,
-                    MaximumSize = new Size(360, 0),
-                    ForeColor = ModernTheme.TextSecondary,
-                    Margin = new Padding(0, 0, 0, 10)
-                };
-
-                var txt = new TextBox
-                {
-                    Width = 360,
-                    UseSystemPasswordChar = true,
-                    Text = initialValue ?? string.Empty,
-                    Margin = new Padding(0, 0, 0, 14)
-                };
-
-                var btnRow = new FlowLayoutPanel
-                {
-                    FlowDirection = FlowDirection.RightToLeft,
-                    AutoSize = true,
-                    Dock = DockStyle.Fill,
-                    Margin = new Padding(0)
-                };
-
-                var btnCancel = new Button
-                {
-                    Text = "取消",
-                    DialogResult = DialogResult.Cancel,
-                    AutoSize = true,
-                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                    MinimumSize = new Size(76, 30),
-                    Padding = new Padding(10, 2, 10, 2),
-                    FlatStyle = FlatStyle.Flat,
-                    BackColor = ModernTheme.SurfaceAlt,
-                    ForeColor = ModernTheme.TextPrimary,
-                    Margin = new Padding(0)
-                };
-                btnCancel.FlatAppearance.BorderColor = ModernTheme.Border;
-
-                var btnOk = new Button
-                {
-                    Text = "確定",
-                    DialogResult = DialogResult.OK,
-                    AutoSize = true,
-                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                    MinimumSize = new Size(76, 30),
-                    Padding = new Padding(10, 2, 10, 2),
-                    FlatStyle = FlatStyle.Flat,
-                    BackColor = ModernTheme.Accent,
-                    ForeColor = Color.White,
-                    Font = new Font("Microsoft JhengHei UI", 9f, FontStyle.Bold),
-                    Margin = new Padding(0, 0, 8, 0)
-                };
-                btnOk.FlatAppearance.BorderSize = 0;
-
-                btnRow.Controls.Add(btnCancel);
-                btnRow.Controls.Add(btnOk);
-
-                panel.Controls.Add(lbl);
-                panel.Controls.Add(txt);
-                panel.Controls.Add(btnRow);
-                dlg.Controls.Add(panel);
-
-                dlg.AcceptButton = btnOk;
-                dlg.CancelButton = btnCancel;
-                dlg.Shown += (s, e) => txt.Focus();
-
-                return dlg.ShowDialog(this) == DialogResult.OK ? txt.Text : null;
-            }
+            return ExtractionProgressDialog.ShowFluentPasswordDialog(this, title, prompt, initialValue);
         }
 
         private void UpdateToolbarState()
@@ -1865,10 +1860,12 @@ namespace Smart7zLauncher
         {
             try
             {
-                _outerSplit.Panel1MinSize = 160;
-                _outerSplit.Panel2MinSize = 260;
-                int maxOuter = Math.Max(_outerSplit.Panel1MinSize, _outerSplit.Width - _outerSplit.Panel2MinSize - _outerSplit.SplitterWidth);
-                _outerSplit.SplitterDistance = Clamp(_uiSettings.OuterSplitterDistance, _outerSplit.Panel1MinSize, maxOuter);
+                int minLeft = Math.Min(S(160), Math.Max(80, _outerSplit.Width / 4));
+                int minRight = Math.Min(S(260), Math.Max(120, _outerSplit.Width / 2));
+                _outerSplit.Panel1MinSize = minLeft;
+                _outerSplit.Panel2MinSize = minRight;
+                int maxOuter = Math.Max(minLeft, _outerSplit.Width - minRight - _outerSplit.SplitterWidth);
+                _outerSplit.SplitterDistance = Clamp(S(_uiSettings.OuterSplitterDistance), minLeft, maxOuter);
             }
             catch
             {
@@ -1878,10 +1875,12 @@ namespace Smart7zLauncher
             {
                 if (!_leftSplit.Panel2Collapsed)
                 {
-                    _leftSplit.Panel1MinSize = 80;
-                    _leftSplit.Panel2MinSize = 100;
-                    int maxLeft = Math.Max(_leftSplit.Panel1MinSize, _leftSplit.Height - _leftSplit.Panel2MinSize - _leftSplit.SplitterWidth);
-                    _leftSplit.SplitterDistance = Clamp(_uiSettings.LeftSplitterDistance, _leftSplit.Panel1MinSize, maxLeft);
+                    int minTop = Math.Min(S(80), Math.Max(50, _leftSplit.Height / 4));
+                    int minBot = Math.Min(S(100), Math.Max(60, _leftSplit.Height / 3));
+                    _leftSplit.Panel1MinSize = minTop;
+                    _leftSplit.Panel2MinSize = minBot;
+                    int maxLeft = Math.Max(minTop, _leftSplit.Height - minBot - _leftSplit.SplitterWidth);
+                    _leftSplit.SplitterDistance = Clamp(S(_uiSettings.LeftSplitterDistance), minTop, maxLeft);
                 }
             }
             catch
@@ -2170,19 +2169,22 @@ namespace Smart7zLauncher
 
         private void OnFormClosingCleanup(object sender, FormClosingEventArgs e)
         {
-            // Persist user layout settings across sessions
+            // Persist user layout settings across sessions (normalized to 96-DPI logical pixels)
             try
             {
+                float inv = _dpiScale > 0.1f ? (1.0f / _dpiScale) : 1.0f;
                 _uiSettings.WindowMaximized = (WindowState == FormWindowState.Maximized);
                 Rectangle bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
-                if (bounds.Width >= 700 && bounds.Height >= 480)
+                int logicalW = (int)Math.Round(bounds.Width * inv);
+                int logicalH = (int)Math.Round(bounds.Height * inv);
+                if (logicalW >= 680 && logicalH >= 420)
                 {
-                    _uiSettings.WindowWidth = bounds.Width;
-                    _uiSettings.WindowHeight = bounds.Height;
+                    _uiSettings.WindowWidth = logicalW;
+                    _uiSettings.WindowHeight = logicalH;
                 }
-                _uiSettings.OuterSplitterDistance = _outerSplit.SplitterDistance;
+                _uiSettings.OuterSplitterDistance = (int)Math.Round(_outerSplit.SplitterDistance * inv);
                 if (!_leftSplit.Panel2Collapsed)
-                    _uiSettings.LeftSplitterDistance = _leftSplit.SplitterDistance;
+                    _uiSettings.LeftSplitterDistance = (int)Math.Round(_leftSplit.SplitterDistance * inv);
                 _uiSettings.PreviewVisible = _previewVisible;
                 _uiSettings.Save();
             }

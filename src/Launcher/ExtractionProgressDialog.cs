@@ -96,6 +96,12 @@ namespace Smart7zLauncher
 
             Text = title;
             AutoScaleMode = AutoScaleMode.Dpi;
+            float dpi = ModernTheme.GetDpiScale(this);
+            int S(int v) => ModernTheme.Scale(v, dpi);
+
+            AutoSize = true;
+            AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            MinimumSize = new Size(S(500), 0);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = true;
@@ -103,8 +109,7 @@ namespace Smart7zLauncher
             Font = new Font("Microsoft JhengHei UI", 9.25f);
             BackColor = ModernTheme.Surface;
             ForeColor = ModernTheme.TextPrimary;
-            ClientSize = new Size(510, 182);
-            Padding = new Padding(18, 16, 18, 14);
+            Padding = ModernTheme.ScalePadding(18, 16, 18, 14, dpi);
             HandleCreated += (s, e) =>
             {
                 ModernTheme.ApplyModernTitleBar(Handle);
@@ -120,9 +125,12 @@ namespace Smart7zLauncher
                 Icon = ModernTheme.CreateAppIcon();
             }
 
+            int contentW = S(474);
             var layout = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 ColumnCount = 1,
                 RowCount = 4,
                 Margin = new Padding(0),
@@ -131,55 +139,64 @@ namespace Smart7zLauncher
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
+            var titleFont = new Font("Microsoft JhengHei UI", 10f, FontStyle.Bold);
             _lblTitle = new Label
             {
                 Text = archiveLabel,
                 AutoEllipsis = true,
+                Width = contentW,
+                Height = Math.Max(S(24), titleFont.Height + S(4)),
                 Dock = DockStyle.Top,
-                Height = 24,
-                Font = new Font("Microsoft JhengHei UI", 10f, FontStyle.Bold),
+                Font = titleFont,
                 ForeColor = ModernTheme.TextPrimary,
-                Margin = new Padding(0, 0, 0, 4)
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 4, dpi)
             };
 
+            var fileFont = new Font("Microsoft JhengHei UI", 8.5f);
             _lblCurrentFile = new Label
             {
                 Text = "正在準備...",
                 AutoEllipsis = true,
+                Width = contentW,
+                Height = Math.Max(S(20), fileFont.Height + S(4)),
                 Dock = DockStyle.Top,
-                Height = 20,
-                Font = new Font("Microsoft JhengHei UI", 8.5f),
+                Font = fileFont,
                 ForeColor = ModernTheme.TextSecondary,
-                Margin = new Padding(0, 0, 0, 10)
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 10, dpi)
             };
 
             var barRow = new TableLayoutPanel
             {
                 Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Width = contentW,
                 ColumnCount = 2,
                 RowCount = 1,
-                Height = 24,
-                Margin = new Padding(0, 0, 0, 14)
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 14, dpi)
             };
             barRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            barRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 52f));
+            barRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
             _progressBar = new ProgressBar
             {
                 Dock = DockStyle.Fill,
+                Height = S(20),
                 Style = ProgressBarStyle.Marquee,
                 MarqueeAnimationSpeed = 24,
                 Minimum = 0,
                 Maximum = 100,
-                Margin = new Padding(0, 2, 8, 2)
+                Margin = ModernTheme.ScalePadding(0, 2, 10, 2, dpi)
             };
 
             _lblPercent = new Label
             {
                 Text = "--%",
-                Dock = DockStyle.Fill,
+                AutoSize = true,
+                MinimumSize = new Size(S(46), 0),
+                Anchor = AnchorStyles.Right,
                 TextAlign = ContentAlignment.MiddleRight,
                 Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
                 ForeColor = ModernTheme.Accent,
@@ -191,10 +208,12 @@ namespace Smart7zLauncher
 
             var footerRow = new TableLayoutPanel
             {
-                Dock = DockStyle.Bottom,
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Width = contentW,
                 ColumnCount = 4,
                 RowCount = 1,
-                Height = 32,
                 Margin = new Padding(0)
             };
             footerRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -210,7 +229,7 @@ namespace Smart7zLauncher
                 Anchor = AnchorStyles.Left,
                 Font = new Font("Segoe UI", 8.5f),
                 ForeColor = ModernTheme.TextMuted,
-                Margin = new Padding(0, 0, 10, 0)
+                Margin = ModernTheme.ScalePadding(0, 0, 10, 0, dpi)
             };
 
             if (showOpenFolderCheckbox)
@@ -238,13 +257,13 @@ namespace Smart7zLauncher
                 Text = "暫停",
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                MinimumSize = new Size(68, 30),
-                Padding = new Padding(10, 2, 10, 2),
+                MinimumSize = ModernTheme.ScaleSize(68, 30, dpi),
+                Padding = ModernTheme.ScalePadding(10, 2, 10, 2, dpi),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = ModernTheme.SurfaceAlt,
                 ForeColor = ModernTheme.TextPrimary,
                 Cursor = Cursors.Hand,
-                Margin = new Padding(0, 0, 6, 0)
+                Margin = ModernTheme.ScalePadding(0, 0, 6, 0, dpi)
             };
             _btnPause.FlatAppearance.BorderColor = ModernTheme.Border;
             _btnPause.Click += (s, e) => TogglePause();
@@ -254,8 +273,8 @@ namespace Smart7zLauncher
                 Text = "取消",
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                MinimumSize = new Size(68, 30),
-                Padding = new Padding(10, 2, 10, 2),
+                MinimumSize = ModernTheme.ScaleSize(68, 30, dpi),
+                Padding = ModernTheme.ScalePadding(10, 2, 10, 2, dpi),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = ModernTheme.SurfaceAlt,
                 ForeColor = ModernTheme.TextPrimary,
@@ -291,7 +310,11 @@ namespace Smart7zLauncher
                 }
             };
 
-            Shown += async (s, e) => await StartProcessAsync();
+            Shown += async (s, e) =>
+            {
+                ModernTheme.ClampFormToWorkingArea(this);
+                await StartProcessAsync();
+            };
         }
 
         private void InitTaskbar()
@@ -642,11 +665,14 @@ namespace Smart7zLauncher
         {
             using (var dlg = new Form())
             {
+                float dpi = ModernTheme.GetDpiScale(dlg);
+                int S(int v) => ModernTheme.Scale(v, dpi);
+
                 dlg.Text = "檔案已存在";
                 dlg.AutoScaleMode = AutoScaleMode.Dpi;
                 dlg.AutoSize = true;
                 dlg.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-                dlg.MinimumSize = new Size(420, 0);
+                dlg.MinimumSize = new Size(S(420), 0);
                 dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
                 dlg.StartPosition = owner != null ? FormStartPosition.CenterParent : FormStartPosition.CenterScreen;
                 dlg.MaximizeBox = false;
@@ -654,8 +680,9 @@ namespace Smart7zLauncher
                 dlg.Font = new Font("Microsoft JhengHei UI", 9.25f);
                 dlg.BackColor = ModernTheme.Surface;
                 dlg.ForeColor = ModernTheme.TextPrimary;
-                dlg.Padding = new Padding(18);
+                dlg.Padding = ModernTheme.ScalePadding(18, dpi);
                 dlg.HandleCreated += (s, e) => ModernTheme.ApplyModernTitleBar(dlg.Handle);
+                dlg.Shown += (s, e) => ModernTheme.ClampFormToWorkingArea(dlg);
 
                 string chosen = null;
 
@@ -672,9 +699,9 @@ namespace Smart7zLauncher
                 {
                     Text = conflictSummary,
                     AutoSize = true,
-                    MaximumSize = new Size(400, 0),
+                    MaximumSize = new Size(S(420), 0),
                     ForeColor = ModernTheme.TextPrimary,
-                    Margin = new Padding(0, 0, 0, 14)
+                    Margin = ModernTheme.ScalePadding(0, 0, 0, 14, dpi)
                 };
 
                 var btnRow = new FlowLayoutPanel
@@ -682,6 +709,7 @@ namespace Smart7zLauncher
                     FlowDirection = FlowDirection.LeftToRight,
                     AutoSize = true,
                     WrapContents = true,
+                    MaximumSize = new Size(S(440), 0),
                     Margin = new Padding(0)
                 };
 
@@ -692,14 +720,14 @@ namespace Smart7zLauncher
                         Text = text,
                         AutoSize = true,
                         AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                        MinimumSize = new Size(88, 30),
-                        Padding = new Padding(10, 2, 10, 2),
+                        MinimumSize = ModernTheme.ScaleSize(88, 30, dpi),
+                        Padding = ModernTheme.ScalePadding(10, 2, 10, 2, dpi),
                         FlatStyle = FlatStyle.Flat,
                         BackColor = primary ? ModernTheme.Accent : ModernTheme.SurfaceAlt,
                         ForeColor = primary ? Color.White : ModernTheme.TextPrimary,
                         Font = primary ? new Font("Microsoft JhengHei UI", 9f, FontStyle.Bold) : dlg.Font,
                         Cursor = Cursors.Hand,
-                        Margin = new Padding(0, 0, 8, 4)
+                        Margin = ModernTheme.ScalePadding(0, 0, 8, 4, dpi)
                     };
                     if (primary) b.FlatAppearance.BorderSize = 0;
                     else b.FlatAppearance.BorderColor = ModernTheme.Border;
@@ -732,11 +760,14 @@ namespace Smart7zLauncher
         {
             using (var dlg = new Form())
             {
+                float dpi = ModernTheme.GetDpiScale(dlg);
+                int S(int v) => ModernTheme.Scale(v, dpi);
+
                 dlg.Text = title;
                 dlg.AutoScaleMode = AutoScaleMode.Dpi;
                 dlg.AutoSize = true;
                 dlg.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-                dlg.MinimumSize = new Size(380, 0);
+                dlg.MinimumSize = new Size(S(380), 0);
                 dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
                 dlg.StartPosition = owner != null ? FormStartPosition.CenterParent : FormStartPosition.CenterScreen;
                 dlg.MaximizeBox = false;
@@ -744,8 +775,12 @@ namespace Smart7zLauncher
                 dlg.Font = new Font("Microsoft JhengHei UI", 9.25f);
                 dlg.BackColor = ModernTheme.Surface;
                 dlg.ForeColor = ModernTheme.TextPrimary;
-                dlg.Padding = new Padding(18);
+                dlg.Padding = ModernTheme.ScalePadding(18, dpi);
                 dlg.HandleCreated += (s, e) => ModernTheme.ApplyModernTitleBar(dlg.Handle);
+                dlg.Shown += (s, e) =>
+                {
+                    ModernTheme.ClampFormToWorkingArea(dlg);
+                };
 
                 var panel = new TableLayoutPanel
                 {
@@ -760,19 +795,19 @@ namespace Smart7zLauncher
                 {
                     Text = prompt,
                     AutoSize = true,
-                    MaximumSize = new Size(360, 0),
+                    MaximumSize = new Size(S(360), 0),
                     ForeColor = ModernTheme.TextSecondary,
-                    Margin = new Padding(0, 0, 0, 10)
+                    Margin = ModernTheme.ScalePadding(0, 0, 0, 10, dpi)
                 };
 
                 var txt = new TextBox
                 {
-                    Width = 360,
+                    Width = S(360),
                     UseSystemPasswordChar = true,
                     BackColor = ModernTheme.SurfaceAlt,
                     ForeColor = ModernTheme.TextPrimary,
                     Text = initialValue ?? string.Empty,
-                    Margin = new Padding(0, 0, 0, 14)
+                    Margin = ModernTheme.ScalePadding(0, 0, 0, 14, dpi)
                 };
 
                 var btnRow = new FlowLayoutPanel
@@ -789,8 +824,8 @@ namespace Smart7zLauncher
                     DialogResult = DialogResult.Cancel,
                     AutoSize = true,
                     AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                    MinimumSize = new Size(76, 30),
-                    Padding = new Padding(10, 2, 10, 2),
+                    MinimumSize = ModernTheme.ScaleSize(76, 30, dpi),
+                    Padding = ModernTheme.ScalePadding(10, 2, 10, 2, dpi),
                     FlatStyle = FlatStyle.Flat,
                     BackColor = ModernTheme.SurfaceAlt,
                     ForeColor = ModernTheme.TextPrimary,
@@ -804,13 +839,13 @@ namespace Smart7zLauncher
                     DialogResult = DialogResult.OK,
                     AutoSize = true,
                     AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                    MinimumSize = new Size(76, 30),
-                    Padding = new Padding(10, 2, 10, 2),
+                    MinimumSize = ModernTheme.ScaleSize(76, 30, dpi),
+                    Padding = ModernTheme.ScalePadding(10, 2, 10, 2, dpi),
                     FlatStyle = FlatStyle.Flat,
                     BackColor = ModernTheme.Accent,
                     ForeColor = Color.White,
                     Font = new Font("Microsoft JhengHei UI", 9f, FontStyle.Bold),
-                    Margin = new Padding(0, 0, 8, 0)
+                    Margin = ModernTheme.ScalePadding(0, 0, 8, 0, dpi)
                 };
                 btnOk.FlatAppearance.BorderSize = 0;
 

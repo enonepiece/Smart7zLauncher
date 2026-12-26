@@ -179,17 +179,21 @@ namespace Smart7zLauncher
         private readonly List<string> _passwords;
         private readonly ListBox _lstPasswords;
         private readonly TextBox _txtNew;
+        private readonly float _dpiScale;
         private bool _showPlain;
 
         public PasswordManagerDialog()
         {
             _passwords = PasswordManager.LoadPasswords();
+            _dpiScale = ModernTheme.GetDpiScale(this);
+            int S(int v) => ModernTheme.Scale(v, _dpiScale);
+            int contentW = S(404);
 
             Text = "常用密碼管理";
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoSize = true;
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            MinimumSize = new Size(440, 0);
+            MinimumSize = new Size(S(440), 0);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterParent;
             MaximizeBox = false;
@@ -197,8 +201,9 @@ namespace Smart7zLauncher
             Font = new Font("Microsoft JhengHei UI", 9.25f);
             BackColor = ModernTheme.Surface;
             ForeColor = ModernTheme.TextPrimary;
-            Padding = new Padding(18);
+            Padding = ModernTheme.ScalePadding(18, _dpiScale);
             HandleCreated += (s, e) => ModernTheme.ApplyModernTitleBar(Handle);
+            Shown += (s, e) => ModernTheme.ClampFormToWorkingArea(this);
 
             var root = new TableLayoutPanel
             {
@@ -213,19 +218,19 @@ namespace Smart7zLauncher
             {
                 Text = "開啟或解壓加密檔時，會自動依序嘗試下列密碼（以 Windows DPAPI 加密儲存於本機）：",
                 AutoSize = true,
-                MaximumSize = new Size(404, 0),
+                MaximumSize = new Size(contentW, 0),
                 ForeColor = ModernTheme.TextSecondary,
-                Margin = new Padding(0, 0, 0, 8)
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 8, _dpiScale)
             });
 
             _lstPasswords = new ListBox
             {
-                Width = 404,
-                Height = 140,
+                Width = contentW,
+                Height = S(140),
                 BorderStyle = BorderStyle.FixedSingle,
                 BackColor = ModernTheme.SidebarBg,
                 ForeColor = ModernTheme.TextPrimary,
-                Margin = new Padding(0, 0, 0, 8)
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 8, _dpiScale)
             };
             RefreshList();
             root.Controls.Add(_lstPasswords);
@@ -233,9 +238,10 @@ namespace Smart7zLauncher
             var addRow = new TableLayoutPanel
             {
                 ColumnCount = 2,
-                Width = 404,
-                Height = 30,
-                Margin = new Padding(0, 0, 0, 8)
+                Width = contentW,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 8, _dpiScale)
             };
             addRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             addRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -246,7 +252,7 @@ namespace Smart7zLauncher
                 UseSystemPasswordChar = true,
                 BackColor = ModernTheme.SurfaceAlt,
                 ForeColor = ModernTheme.TextPrimary,
-                Margin = new Padding(0, 2, 6, 0)
+                Margin = ModernTheme.ScalePadding(0, 2, 6, 0, _dpiScale)
             };
 
             var btnAdd = MakeBtn("新增", primary: false);
@@ -259,7 +265,7 @@ namespace Smart7zLauncher
             {
                 FlowDirection = FlowDirection.LeftToRight,
                 AutoSize = true,
-                Margin = new Padding(0, 0, 0, 12)
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 12, _dpiScale)
             };
             var btnShow = MakeBtn("顯示密碼", false);
             btnShow.Click += (s, e) =>
@@ -313,14 +319,14 @@ namespace Smart7zLauncher
                 Text = text,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                MinimumSize = new Size(76, 28),
-                Padding = new Padding(10, 2, 10, 2),
+                MinimumSize = ModernTheme.ScaleSize(76, 28, _dpiScale),
+                Padding = ModernTheme.ScalePadding(10, 2, 10, 2, _dpiScale),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = primary ? ModernTheme.Accent : ModernTheme.SurfaceAlt,
                 ForeColor = primary ? Color.White : ModernTheme.TextPrimary,
                 Font = primary ? new Font("Microsoft JhengHei UI", 9f, FontStyle.Bold) : Font,
                 Cursor = Cursors.Hand,
-                Margin = new Padding(0, 0, 6, 0)
+                Margin = ModernTheme.ScalePadding(0, 0, 6, 0, _dpiScale)
             };
             if (primary) b.FlatAppearance.BorderSize = 0;
             else b.FlatAppearance.BorderColor = ModernTheme.Border;

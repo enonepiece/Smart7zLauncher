@@ -243,16 +243,40 @@ namespace Smart7zLauncher
 
         public static void ShowMissingSevenZipDialog()
         {
-            using (var form = CreateFluentDialogForm("Smart7zLauncher - 尚未安裝 7-Zip", 500, 236))
+            using (var form = CreateFluentDialogForm("Smart7zLauncher - 尚未安裝 7-Zip"))
             {
+                float dpi = ModernTheme.GetDpiScale(form);
+                int S(int v) => ModernTheme.Scale(v, dpi);
+                int contentW = S(452);
+
+                var root = new TableLayoutPanel
+                {
+                    ColumnCount = 1,
+                    AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    Dock = DockStyle.Fill,
+                    Margin = new Padding(0),
+                    Padding = new Padding(0)
+                };
+
+                var bodyPanel = new TableLayoutPanel
+                {
+                    ColumnCount = 1,
+                    AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    Dock = DockStyle.Fill,
+                    Padding = ModernTheme.ScalePadding(24, 20, 24, 18, dpi),
+                    Margin = new Padding(0)
+                };
+
                 var lblTitle = new Label
                 {
                     Text = "找不到已安裝的 7-Zip",
                     Font = new Font("Microsoft JhengHei UI", 12f, FontStyle.Bold),
                     ForeColor = ModernTheme.TextPrimary,
-                    AutoSize = false,
-                    Location = new Point(24, 20),
-                    Size = new Size(452, 28)
+                    AutoSize = true,
+                    MaximumSize = new Size(contentW, 0),
+                    Margin = ModernTheme.ScalePadding(0, 0, 0, 10, dpi)
                 };
 
                 var lblBody = new Label
@@ -262,29 +286,33 @@ namespace Smart7zLauncher
                         "本專案不包含 7-Zip 執行檔。建議前往官方網站下載並安裝最新版本（21.00 以上以支援舊版 ZIP 編碼自動修正 -mcp）。",
                     Font = new Font("Microsoft JhengHei UI", 9.5f, FontStyle.Regular),
                     ForeColor = ModernTheme.TextSecondary,
-                    AutoSize = false,
-                    Location = new Point(24, 56),
-                    Size = new Size(452, 92)
+                    AutoSize = true,
+                    MaximumSize = new Size(contentW, 0),
+                    Margin = new Padding(0)
                 };
 
-                var footer = CreateFooterPanel(form.ClientSize.Width, 60);
+                bodyPanel.Controls.Add(lblTitle);
+                bodyPanel.Controls.Add(lblBody);
 
-                var btnClose = CreateSecondaryButton("關閉", 386, 13, 88, 34);
+                var footer = CreateFooterFlowPanel(dpi);
+
+                var btnClose = CreateSecondaryButton("關閉", dpi);
                 btnClose.Click += (s, e) => form.Close();
 
-                var btnDownload = CreatePrimaryButton("前往 7-Zip 官網下載", 206, 13, 170, 34);
+                var btnDownload = CreatePrimaryButton("前往 7-Zip 官網下載", dpi);
                 btnDownload.Click += (s, e) =>
                 {
                     OpenOfficialDownloadPage();
                     form.Close();
                 };
 
-                footer.Controls.Add(btnDownload);
                 footer.Controls.Add(btnClose);
+                footer.Controls.Add(btnDownload);
 
-                form.Controls.Add(lblTitle);
-                form.Controls.Add(lblBody);
-                form.Controls.Add(footer);
+                root.Controls.Add(bodyPanel);
+                root.Controls.Add(footer);
+                form.Controls.Add(root);
+                form.MinimumSize = new Size(S(460), 0);
                 form.AcceptButton = btnDownload;
                 form.CancelButton = btnClose;
 
@@ -303,20 +331,42 @@ namespace Smart7zLauncher
                 bodyText += "\n\n提示：目前版本低於 21.00，更新後將自動啟用舊版 ZIP 編碼自動修正（-mcp）。";
             }
 
-            int formHeight = belowMcpVersion ? 246 : 210;
-
-            using (var form = CreateFluentDialogForm("7-Zip 有新版本可供更新", 500, formHeight))
+            using (var form = CreateFluentDialogForm("7-Zip 有新版本可供更新"))
             {
+                float dpi = ModernTheme.GetDpiScale(form);
+                int S(int v) => ModernTheme.Scale(v, dpi);
+                int contentW = S(452);
+
                 form.StartPosition = owner != null ? FormStartPosition.CenterParent : FormStartPosition.CenterScreen;
+
+                var root = new TableLayoutPanel
+                {
+                    ColumnCount = 1,
+                    AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    Dock = DockStyle.Fill,
+                    Margin = new Padding(0),
+                    Padding = new Padding(0)
+                };
+
+                var bodyPanel = new TableLayoutPanel
+                {
+                    ColumnCount = 1,
+                    AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    Dock = DockStyle.Fill,
+                    Padding = ModernTheme.ScalePadding(24, 20, 24, 18, dpi),
+                    Margin = new Padding(0)
+                };
 
                 var lblTitle = new Label
                 {
                     Text = $"發現 7-Zip 新版本 {latestDisplay}",
                     Font = new Font("Microsoft JhengHei UI", 12f, FontStyle.Bold),
                     ForeColor = ModernTheme.TextPrimary,
-                    AutoSize = false,
-                    Location = new Point(24, 20),
-                    Size = new Size(452, 28)
+                    AutoSize = true,
+                    MaximumSize = new Size(contentW, 0),
+                    Margin = ModernTheme.ScalePadding(0, 0, 0, 10, dpi)
                 };
 
                 var lblBody = new Label
@@ -324,17 +374,20 @@ namespace Smart7zLauncher
                     Text = bodyText,
                     Font = new Font("Microsoft JhengHei UI", 9.5f, FontStyle.Regular),
                     ForeColor = ModernTheme.TextSecondary,
-                    AutoSize = false,
-                    Location = new Point(24, 56),
-                    Size = new Size(452, formHeight - 128)
+                    AutoSize = true,
+                    MaximumSize = new Size(contentW, 0),
+                    Margin = new Padding(0)
                 };
 
-                var footer = CreateFooterPanel(form.ClientSize.Width, 60);
+                bodyPanel.Controls.Add(lblTitle);
+                bodyPanel.Controls.Add(lblBody);
 
-                var btnLater = CreateSecondaryButton("稍後提醒", 386, 13, 88, 34);
+                var footer = CreateFooterFlowPanel(dpi);
+
+                var btnLater = CreateSecondaryButton("稍後提醒", dpi);
                 btnLater.Click += (s, e) => form.Close();
 
-                var btnIgnore = CreateSecondaryButton("略過此版本", 282, 13, 96, 34);
+                var btnIgnore = CreateSecondaryButton("略過此版本", dpi);
                 btnIgnore.Click += (s, e) =>
                 {
                     var s2 = UiSettings.Load();
@@ -343,20 +396,21 @@ namespace Smart7zLauncher
                     form.Close();
                 };
 
-                var btnDownload = CreatePrimaryButton("前往官網下載", 144, 13, 130, 34);
+                var btnDownload = CreatePrimaryButton("前往官網下載", dpi);
                 btnDownload.Click += (s, e) =>
                 {
                     OpenOfficialDownloadPage();
                     form.Close();
                 };
 
-                footer.Controls.Add(btnDownload);
-                footer.Controls.Add(btnIgnore);
                 footer.Controls.Add(btnLater);
+                footer.Controls.Add(btnIgnore);
+                footer.Controls.Add(btnDownload);
 
-                form.Controls.Add(lblTitle);
-                form.Controls.Add(lblBody);
-                form.Controls.Add(footer);
+                root.Controls.Add(bodyPanel);
+                root.Controls.Add(footer);
+                form.Controls.Add(root);
+                form.MinimumSize = new Size(S(460), 0);
                 form.AcceptButton = btnDownload;
                 form.CancelButton = btnLater;
 
@@ -367,18 +421,19 @@ namespace Smart7zLauncher
             }
         }
 
-        private static Form CreateFluentDialogForm(string title, int clientWidth, int clientHeight)
+        private static Form CreateFluentDialogForm(string title)
         {
             var form = new Form
             {
                 Text = title,
                 AutoScaleMode = AutoScaleMode.Dpi,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 FormBorderStyle = FormBorderStyle.FixedDialog,
                 MaximizeBox = false,
                 MinimizeBox = false,
                 ShowInTaskbar = true,
                 StartPosition = FormStartPosition.CenterScreen,
-                ClientSize = new Size(clientWidth, clientHeight),
                 BackColor = ModernTheme.Surface,
                 ForeColor = ModernTheme.TextPrimary,
                 Font = new Font("Microsoft JhengHei UI", 9.25f, FontStyle.Regular)
@@ -394,17 +449,22 @@ namespace Smart7zLauncher
             }
 
             form.HandleCreated += (s, e) => ModernTheme.ApplyModernTitleBar(form.Handle);
+            form.Shown += (s, e) => ModernTheme.ClampFormToWorkingArea(form);
             return form;
         }
 
-        private static Panel CreateFooterPanel(int width, int height)
+        private static FlowLayoutPanel CreateFooterFlowPanel(float dpi)
         {
-            var panel = new Panel
+            var panel = new FlowLayoutPanel
             {
-                Dock = DockStyle.Bottom,
-                Height = height,
-                Size = new Size(width, height),
-                BackColor = ModernTheme.SurfaceAlt
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.RightToLeft,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = true,
+                BackColor = ModernTheme.SurfaceAlt,
+                Padding = ModernTheme.ScalePadding(20, 12, 20, 12, dpi),
+                Margin = new Padding(0)
             };
             panel.Paint += (s, e) =>
             {
@@ -414,36 +474,41 @@ namespace Smart7zLauncher
             return panel;
         }
 
-        private static Button CreatePrimaryButton(string text, int x, int y, int width, int height)
+        private static Button CreatePrimaryButton(string text, float dpi)
         {
             var btn = new Button
             {
                 Text = text,
-                Location = new Point(x, y),
-                Size = new Size(width, height),
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                MinimumSize = ModernTheme.ScaleSize(104, 34, dpi),
+                Padding = ModernTheme.ScalePadding(14, 4, 14, 4, dpi),
+                Margin = ModernTheme.ScalePadding(8, 0, 0, 0, dpi),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = ModernTheme.Accent,
                 ForeColor = Color.White,
-                Cursor = Cursors.Hand,
-                Anchor = AnchorStyles.Top | AnchorStyles.Right
+                Font = new Font("Microsoft JhengHei UI", 9.25f, FontStyle.Bold),
+                Cursor = Cursors.Hand
             };
             btn.FlatAppearance.BorderSize = 0;
             btn.FlatAppearance.MouseOverBackColor = ModernTheme.AccentHover;
             return btn;
         }
 
-        private static Button CreateSecondaryButton(string text, int x, int y, int width, int height)
+        private static Button CreateSecondaryButton(string text, float dpi)
         {
             var btn = new Button
             {
                 Text = text,
-                Location = new Point(x, y),
-                Size = new Size(width, height),
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                MinimumSize = ModernTheme.ScaleSize(84, 34, dpi),
+                Padding = ModernTheme.ScalePadding(12, 4, 12, 4, dpi),
+                Margin = ModernTheme.ScalePadding(8, 0, 0, 0, dpi),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = ModernTheme.Surface,
                 ForeColor = ModernTheme.TextPrimary,
-                Cursor = Cursors.Hand,
-                Anchor = AnchorStyles.Top | AnchorStyles.Right
+                Cursor = Cursors.Hand
             };
             btn.FlatAppearance.BorderColor = ModernTheme.Border;
             btn.FlatAppearance.BorderSize = 1;

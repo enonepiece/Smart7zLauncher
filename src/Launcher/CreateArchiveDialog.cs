@@ -11,6 +11,9 @@ namespace Smart7zLauncher
     {
         private readonly SevenZipInfo _sevenZip;
         private readonly UiSettings _settings;
+        private readonly float _dpiScale;
+
+        private int S(int px96) => ModernTheme.Scale(px96, _dpiScale);
 
         private readonly ListBox _lstSources;
         private readonly TextBox _txtOutput;
@@ -37,12 +40,13 @@ namespace Smart7zLauncher
         {
             _sevenZip = sevenZip;
             _settings = UiSettings.Load();
+            _dpiScale = ModernTheme.GetDpiScale(this);
 
             Text = "建立壓縮檔";
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoSize = true;
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            MinimumSize = new Size(540, 0);
+            MinimumSize = new Size(S(540), 0);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterParent;
             MaximizeBox = false;
@@ -51,8 +55,9 @@ namespace Smart7zLauncher
             Font = new Font("Microsoft JhengHei UI", 9.25f);
             BackColor = ModernTheme.Surface;
             ForeColor = ModernTheme.TextPrimary;
-            Padding = new Padding(18);
+            Padding = ModernTheme.ScalePadding(18, _dpiScale);
             HandleCreated += (s, e) => ModernTheme.ApplyModernTitleBar(Handle);
+            Shown += (s, e) => ModernTheme.ClampFormToWorkingArea(this);
 
             try
             {
@@ -83,22 +88,25 @@ namespace Smart7zLauncher
                 Margin = new Padding(0)
             };
 
+            int contentW = S(500);
+
             // Source list
             root.Controls.Add(new Label
             {
                 Text = "要壓縮的檔案或資料夾（支援拖曳加入）：",
                 AutoSize = true,
-                Margin = new Padding(0, 0, 0, 4)
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 4, _dpiScale)
             });
 
             _lstSources = new ListBox
             {
-                Width = 500,
-                Height = 112,
+                Width = contentW,
+                Height = S(112),
                 SelectionMode = SelectionMode.MultiExtended,
                 BorderStyle = BorderStyle.FixedSingle,
                 BackColor = ModernTheme.SidebarBg,
-                Margin = new Padding(0, 0, 0, 6)
+                ForeColor = ModernTheme.TextPrimary,
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 6, _dpiScale)
             };
             root.Controls.Add(_lstSources);
 
@@ -106,7 +114,9 @@ namespace Smart7zLauncher
             {
                 FlowDirection = FlowDirection.LeftToRight,
                 AutoSize = true,
-                Margin = new Padding(0, 0, 0, 10)
+                WrapContents = true,
+                MaximumSize = new Size(contentW, 0),
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 10, _dpiScale)
             };
             var btnAddFiles = MakeSecondaryButton("加入檔案...");
             btnAddFiles.Click += (s, e) =>
@@ -134,18 +144,19 @@ namespace Smart7zLauncher
             root.Controls.Add(srcBtnRow);
 
             // Output path
-            root.Controls.Add(new Label { Text = "輸出壓縮檔路徑：", AutoSize = true, Margin = new Padding(0, 0, 0, 4) });
+            root.Controls.Add(new Label { Text = "輸出壓縮檔路徑：", AutoSize = true, Margin = ModernTheme.ScalePadding(0, 0, 0, 4, _dpiScale) });
             var outRow = new TableLayoutPanel
             {
                 ColumnCount = 2,
-                Width = 500,
-                Height = 30,
-                Margin = new Padding(0, 0, 0, 10)
+                Width = contentW,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 10, _dpiScale)
             };
             outRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             outRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
-            _txtOutput = new TextBox { Dock = DockStyle.Fill, Margin = new Padding(0, 2, 6, 0) };
+            _txtOutput = new TextBox { Dock = DockStyle.Fill, BackColor = ModernTheme.SurfaceAlt, ForeColor = ModernTheme.TextPrimary, Margin = ModernTheme.ScalePadding(0, 2, 6, 0, _dpiScale) };
             var btnBrowse = MakeSecondaryButton("瀏覽...");
             btnBrowse.Click += (s, e) =>
             {
@@ -167,23 +178,23 @@ namespace Smart7zLauncher
             var grid = new TableLayoutPanel
             {
                 ColumnCount = 4,
-                Width = 500,
+                Width = contentW,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Margin = new Padding(0, 0, 0, 10)
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 10, _dpiScale)
             };
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
 
-            _cmbFormat = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, Margin = new Padding(4, 2, 12, 6) };
+            _cmbFormat = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, Margin = ModernTheme.ScalePadding(4, 2, 12, 6, _dpiScale) };
             _cmbFormat.Items.AddRange(new object[] { ".zip", ".7z", ".tar.gz", ".tar.xz" });
 
-            _cmbLevel = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, Margin = new Padding(4, 2, 0, 6) };
+            _cmbLevel = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, Margin = ModernTheme.ScalePadding(4, 2, 0, 6, _dpiScale) };
             _cmbLevel.Items.AddRange(new object[] { "儲存 (最快)", "快速", "標準", "極致壓縮" });
 
-            _cmbVolume = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, Margin = new Padding(4, 2, 12, 2) };
+            _cmbVolume = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, Margin = ModernTheme.ScalePadding(4, 2, 12, 2, _dpiScale) };
             _cmbVolume.Items.AddRange(new object[] { "不分卷", "10 MB", "100 MB", "700 MB (CD)", "4092 MB (FAT32)" });
 
             grid.Controls.Add(new Label { Text = "格式：", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
@@ -198,12 +209,12 @@ namespace Smart7zLauncher
             var encPanel = new TableLayoutPanel
             {
                 ColumnCount = 1,
-                Width = 500,
+                Width = contentW,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 BackColor = ModernTheme.SidebarBg,
-                Padding = new Padding(12, 10, 12, 10),
-                Margin = new Padding(0, 0, 0, 12)
+                Padding = ModernTheme.ScalePadding(12, 10, 12, 10, _dpiScale),
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 12, _dpiScale)
             };
             encPanel.Paint += (s, e) =>
             {
@@ -217,13 +228,13 @@ namespace Smart7zLauncher
                 AutoSize = true,
                 Font = new Font("Microsoft JhengHei UI", 9f, FontStyle.Bold),
                 ForeColor = ModernTheme.TextPrimary,
-                Margin = new Padding(0, 0, 0, 6)
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 6, _dpiScale)
             });
 
             var pwdGrid = new TableLayoutPanel
             {
                 ColumnCount = 3,
-                Width = 472,
+                Width = S(472),
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 Margin = new Padding(0)
@@ -232,10 +243,10 @@ namespace Smart7zLauncher
             pwdGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             pwdGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
-            _txtPassword = new TextBox { UseSystemPasswordChar = true, Dock = DockStyle.Fill, Margin = new Padding(4, 2, 6, 6) };
+            _txtPassword = new TextBox { UseSystemPasswordChar = true, Dock = DockStyle.Fill, Margin = ModernTheme.ScalePadding(4, 2, 6, 6, _dpiScale) };
             _btnTogglePwd = MakeSecondaryButton("顯示");
-            _btnTogglePwd.MinimumSize = new Size(56, 26);
-            _btnTogglePwd.Margin = new Padding(0, 1, 0, 6);
+            _btnTogglePwd.MinimumSize = ModernTheme.ScaleSize(56, 26, _dpiScale);
+            _btnTogglePwd.Margin = ModernTheme.ScalePadding(0, 1, 0, 6, _dpiScale);
             _btnTogglePwd.Click += (s, e) =>
             {
                 _showPassword = !_showPassword;
@@ -245,14 +256,14 @@ namespace Smart7zLauncher
                 _txtConfirm.Visible = !_showPassword;
             };
 
-            _lblConfirm = new Label { Text = "確認密碼：", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 0, 6) };
-            _txtConfirm = new TextBox { UseSystemPasswordChar = true, Dock = DockStyle.Fill, Margin = new Padding(4, 2, 6, 6) };
+            _lblConfirm = new Label { Text = "確認密碼：", AutoSize = true, Anchor = AnchorStyles.Left, Margin = ModernTheme.ScalePadding(0, 0, 0, 6, _dpiScale) };
+            _txtConfirm = new TextBox { UseSystemPasswordChar = true, Dock = DockStyle.Fill, Margin = ModernTheme.ScalePadding(4, 2, 6, 6, _dpiScale) };
 
-            _lblZipEnc = new Label { Text = "加密方式：", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 0, 4) };
-            _cmbZipEnc = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, Margin = new Padding(4, 2, 6, 4) };
+            _lblZipEnc = new Label { Text = "加密方式：", AutoSize = true, Anchor = AnchorStyles.Left, Margin = ModernTheme.ScalePadding(0, 0, 0, 4, _dpiScale) };
+            _cmbZipEnc = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, Margin = ModernTheme.ScalePadding(4, 2, 6, 4, _dpiScale) };
             _cmbZipEnc.Items.AddRange(new object[] { "AES-256 (推薦)", "ZipCrypto (相容舊系統)" });
 
-            pwdGrid.Controls.Add(new Label { Text = "輸入密碼：", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 0, 6) }, 0, 0);
+            pwdGrid.Controls.Add(new Label { Text = "輸入密碼：", AutoSize = true, Anchor = AnchorStyles.Left, Margin = ModernTheme.ScalePadding(0, 0, 0, 6, _dpiScale) }, 0, 0);
             pwdGrid.Controls.Add(_txtPassword, 1, 0);
             pwdGrid.Controls.Add(_btnTogglePwd, 2, 0);
             pwdGrid.Controls.Add(_lblConfirm, 0, 1);
@@ -265,7 +276,7 @@ namespace Smart7zLauncher
             {
                 Text = "加密檔案名稱 (-mhe=on，隱藏壓縮檔內部檔名清單)",
                 AutoSize = true,
-                Margin = new Padding(0, 4, 0, 2)
+                Margin = ModernTheme.ScalePadding(0, 4, 0, 2, _dpiScale)
             };
             encPanel.Controls.Add(_chkEncryptNames);
 
@@ -273,10 +284,11 @@ namespace Smart7zLauncher
             {
                 Text = "tar.gz / tar.xz 格式不支援密碼加密，如需密碼請改選 .zip 或 .7z",
                 AutoSize = true,
+                MaximumSize = new Size(S(468), 0),
                 ForeColor = ModernTheme.WarningText,
                 BackColor = ModernTheme.WarningBg,
-                Padding = new Padding(8, 4, 8, 4),
-                Margin = new Padding(0, 6, 0, 0),
+                Padding = ModernTheme.ScalePadding(8, 4, 8, 4, _dpiScale),
+                Margin = ModernTheme.ScalePadding(0, 6, 0, 0, _dpiScale),
                 Visible = false
             };
             encPanel.Controls.Add(_lblTarNotice);
@@ -288,13 +300,13 @@ namespace Smart7zLauncher
                 Text = "每個項目各自壓縮成獨立壓縮檔",
                 AutoSize = true,
                 Enabled = false,
-                Margin = new Padding(0, 0, 0, 4)
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 4, _dpiScale)
             };
             _chkDeleteAfter = new CheckBox
             {
                 Text = "壓縮完成後將原檔移至資源回收筒",
                 AutoSize = true,
-                Margin = new Padding(0, 0, 0, 10)
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 10, _dpiScale)
             };
             root.Controls.Add(_chkSeparateArchives);
             root.Controls.Add(_chkDeleteAfter);
@@ -309,7 +321,7 @@ namespace Smart7zLauncher
             };
 
             var btnCancel = MakeSecondaryButton("取消");
-            btnCancel.MinimumSize = new Size(78, 32);
+            btnCancel.MinimumSize = ModernTheme.ScaleSize(78, 32, _dpiScale);
             btnCancel.DialogResult = DialogResult.Cancel;
 
             var btnCreate = new Button
@@ -317,14 +329,14 @@ namespace Smart7zLauncher
                 Text = "開始壓縮",
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                MinimumSize = new Size(98, 32),
-                Padding = new Padding(14, 3, 14, 3),
+                MinimumSize = ModernTheme.ScaleSize(98, 32, _dpiScale),
+                Padding = ModernTheme.ScalePadding(14, 3, 14, 3, _dpiScale),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = ModernTheme.Accent,
                 ForeColor = Color.White,
                 Font = new Font("Microsoft JhengHei UI", 9f, FontStyle.Bold),
                 Cursor = Cursors.Hand,
-                Margin = new Padding(0, 0, 8, 0)
+                Margin = ModernTheme.ScalePadding(0, 0, 8, 0, _dpiScale)
             };
             btnCreate.FlatAppearance.BorderSize = 0;
             btnCreate.Click += (s, e) => ExecuteCreate();
@@ -383,13 +395,13 @@ namespace Smart7zLauncher
                 Text = text,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                MinimumSize = new Size(76, 28),
-                Padding = new Padding(8, 2, 8, 2),
+                MinimumSize = ModernTheme.ScaleSize(76, 28, _dpiScale),
+                Padding = ModernTheme.ScalePadding(8, 2, 8, 2, _dpiScale),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = ModernTheme.SurfaceAlt,
                 ForeColor = ModernTheme.TextPrimary,
                 Cursor = Cursors.Hand,
-                Margin = new Padding(0, 0, 6, 0)
+                Margin = ModernTheme.ScalePadding(0, 0, 6, 0, _dpiScale)
             };
             b.FlatAppearance.BorderColor = ModernTheme.Border;
             return b;

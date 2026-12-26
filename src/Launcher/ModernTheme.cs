@@ -163,6 +163,128 @@ namespace Smart7zLauncher
             }
         }
 
+        public static float GetDpiScale(Control control = null)
+        {
+            try
+            {
+                if (control != null && control.DeviceDpi > 0)
+                {
+                    float s = control.DeviceDpi / 96f;
+                    return Math.Max(1.0f, Math.Min(3.0f, s));
+                }
+
+                using (var g = Graphics.FromHwnd(IntPtr.Zero))
+                {
+                    if (g.DpiX > 0)
+                    {
+                        float s = g.DpiX / 96f;
+                        return Math.Max(1.0f, Math.Min(3.0f, s));
+                    }
+                }
+            }
+            catch
+            {
+            }
+
+            return 1.0f;
+        }
+
+        public static int Scale(int px96, float dpiScale)
+        {
+            if (px96 == 0)
+                return 0;
+            int scaled = (int)Math.Round(px96 * dpiScale);
+            return px96 > 0 ? Math.Max(1, scaled) : Math.Min(-1, scaled);
+        }
+
+        public static int Scale(int px96, Control control)
+        {
+            return Scale(px96, GetDpiScale(control));
+        }
+
+        public static Size ScaleSize(int width96, int height96, float dpiScale)
+        {
+            return new Size(Scale(width96, dpiScale), Scale(height96, dpiScale));
+        }
+
+        public static Padding ScalePadding(int left96, int top96, int right96, int bottom96, float dpiScale)
+        {
+            return new Padding(
+                Scale(left96, dpiScale),
+                Scale(top96, dpiScale),
+                Scale(right96, dpiScale),
+                Scale(bottom96, dpiScale));
+        }
+
+        public static Padding ScalePadding(int all96, float dpiScale)
+        {
+            return new Padding(Scale(all96, dpiScale));
+        }
+
+        public static void ClampFormToWorkingArea(Form form, double maxWidthRatio = 0.94, double maxHeightRatio = 0.92)
+        {
+            if (form == null || form.IsDisposed)
+                return;
+
+            try
+            {
+                Screen screen = form.IsHandleCreated
+                    ? Screen.FromHandle(form.Handle)
+                    : Screen.FromPoint(Cursor.Position);
+                Rectangle wa = screen.WorkingArea;
+                if (wa.Width <= 0 || wa.Height <= 0)
+                    return;
+
+                int maxW = Math.Max(320, (int)(wa.Width * maxWidthRatio));
+                int maxH = Math.Max(240, (int)(wa.Height * maxHeightRatio));
+
+                // Never allow MinimumSize to exceed the available screen area
+                if (form.MinimumSize.Width > maxW || form.MinimumSize.Height > maxH)
+                {
+                    form.MinimumSize = new Size(
+                        Math.Min(form.MinimumSize.Width, maxW),
+                        Math.Min(form.MinimumSize.Height, maxH));
+                }
+
+                if (form.WindowState == FormWindowState.Maximized)
+                    return;
+
+                bool overflowW = form.Width > maxW;
+                bool overflowH = form.Height > maxH;
+
+                if (overflowW || overflowH)
+                {
+                    if (form.AutoSize)
+                    {
+                        form.AutoSize = false;
+                        form.AutoScroll = true;
+                    }
+
+                    int targetW = overflowW
+                        ? maxW
+                        : Math.Min(maxW, form.Width + (overflowH ? SystemInformation.VerticalScrollBarWidth + 8 : 0));
+                    int targetH = overflowH ? maxH : form.Height;
+                    form.Size = new Size(targetW, targetH);
+                }
+
+                // Ensure the window stays completely inside the working area
+                int x = form.Left;
+                int y = form.Top;
+                if (x + form.Width > wa.Right) x = wa.Right - form.Width;
+                if (y + form.Height > wa.Bottom) y = wa.Bottom - form.Height;
+                if (x < wa.Left) x = wa.Left;
+                if (y < wa.Top) y = wa.Top;
+
+                if (x != form.Left || y != form.Top)
+                {
+                    form.Location = new Point(x, y);
+                }
+            }
+            catch
+            {
+            }
+        }
+
         public static GraphicsPath CreateRoundedRect(Rectangle rect, int radius)
         {
             var path = new GraphicsPath();

@@ -355,11 +355,15 @@ namespace Smart7zLauncher
 
         public FileAssociationDialog()
         {
+            float dpi = ModernTheme.GetDpiScale(this);
+            int S(int v) => ModernTheme.Scale(v, dpi);
+            int contentW = S(454);
+
             Text = "檔案關聯與 Win11 右鍵選單";
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoSize = true;
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            MinimumSize = new Size(490, 0);
+            MinimumSize = new Size(S(490), 0);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterParent;
             MaximizeBox = false;
@@ -367,8 +371,9 @@ namespace Smart7zLauncher
             Font = new Font("Microsoft JhengHei UI", 9.25f);
             BackColor = ModernTheme.Surface;
             ForeColor = ModernTheme.TextPrimary;
-            Padding = new Padding(18);
+            Padding = ModernTheme.ScalePadding(18, dpi);
             HandleCreated += (s, e) => ModernTheme.ApplyModernTitleBar(Handle);
+            Shown += (s, e) => ModernTheme.ClampFormToWorkingArea(this);
 
             try
             {
@@ -394,9 +399,9 @@ namespace Smart7zLauncher
             {
                 Text = "選擇要註冊給 Smart7zLauncher 開啟的壓縮檔副檔名（免管理員權限）：",
                 AutoSize = true,
-                MaximumSize = new Size(454, 0),
+                MaximumSize = new Size(contentW, 0),
                 ForeColor = ModernTheme.TextPrimary,
-                Margin = new Padding(0, 0, 0, 6)
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 6, dpi)
             };
 
             var linkRow = new FlowLayoutPanel
@@ -404,22 +409,22 @@ namespace Smart7zLauncher
                 FlowDirection = FlowDirection.LeftToRight,
                 AutoSize = true,
                 WrapContents = false,
-                Margin = new Padding(0, 0, 0, 4)
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 4, dpi)
             };
-            var linkSelectAll = new LinkLabel { Text = "全選", AutoSize = true, LinkColor = ModernTheme.Accent, Margin = new Padding(0, 0, 12, 0) };
+            var linkSelectAll = new LinkLabel { Text = "全選", AutoSize = true, LinkColor = ModernTheme.Accent, Margin = ModernTheme.ScalePadding(0, 0, 12, 0, dpi) };
             var linkClearAll = new LinkLabel { Text = "全不選", AutoSize = true, LinkColor = ModernTheme.Accent, Margin = new Padding(0) };
             linkRow.Controls.AddRange(new Control[] { linkSelectAll, linkClearAll });
 
             _clbExtensions = new CheckedListBox
             {
-                Width = 454,
-                Height = 148,
+                Width = contentW,
+                Height = S(148),
                 CheckOnClick = true,
                 BorderStyle = BorderStyle.FixedSingle,
                 BackColor = ModernTheme.SidebarBg,
                 ForeColor = ModernTheme.TextPrimary,
                 Font = new Font("Segoe UI", 9.75f),
-                Margin = new Padding(0, 0, 0, 10)
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 10, dpi)
             };
 
             var existing = FileAssociationManager.GetRegisteredExtensions();
@@ -443,17 +448,17 @@ namespace Smart7zLauncher
 
             var notePanel = new Panel
             {
-                Width = 454,
+                Width = contentW,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 BackColor = ModernTheme.AccentSoft,
-                Padding = new Padding(12, 8, 12, 8),
-                Margin = new Padding(0, 0, 0, 8)
+                Padding = ModernTheme.ScalePadding(12, 8, 12, 8, dpi),
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 8, dpi)
             };
             var lblNote = new Label
             {
                 AutoSize = true,
-                MaximumSize = new Size(430, 0),
+                MaximumSize = new Size(S(430), 0),
                 Text = "Windows 11 提醒：套用後若雙擊 .zip 仍由檔案總管開啟，請點下方「Windows 預設應用程式」指定 Smart7zLauncher。",
                 ForeColor = ModernTheme.TextSecondary,
                 Font = new Font("Microsoft JhengHei UI", 8.5f)
@@ -463,10 +468,10 @@ namespace Smart7zLauncher
             _lblStatus = new Label
             {
                 AutoSize = true,
-                MaximumSize = new Size(454, 0),
+                MaximumSize = new Size(contentW, 0),
                 ForeColor = ModernTheme.Accent,
                 Font = new Font("Microsoft JhengHei UI", 8.5f),
-                Margin = new Padding(0, 0, 0, 8)
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 8, dpi)
             };
 
             var actionRow = new FlowLayoutPanel
@@ -474,8 +479,8 @@ namespace Smart7zLauncher
                 FlowDirection = FlowDirection.LeftToRight,
                 AutoSize = true,
                 WrapContents = true,
-                MaximumSize = new Size(460, 0),
-                Margin = new Padding(0, 0, 0, 6)
+                MaximumSize = new Size(S(460), 0),
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 6, dpi)
             };
 
             var btnApply = new Button
@@ -483,14 +488,14 @@ namespace Smart7zLauncher
                 Text = "套用並註冊",
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                MinimumSize = new Size(100, 32),
-                Padding = new Padding(12, 3, 12, 3),
+                MinimumSize = ModernTheme.ScaleSize(100, 32, dpi),
+                Padding = ModernTheme.ScalePadding(12, 3, 12, 3, dpi),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = ModernTheme.Accent,
                 ForeColor = Color.White,
                 Font = new Font("Microsoft JhengHei UI", 9f, FontStyle.Bold),
                 Cursor = Cursors.Hand,
-                Margin = new Padding(0, 0, 8, 4)
+                Margin = ModernTheme.ScalePadding(0, 0, 8, 4, dpi)
             };
             btnApply.FlatAppearance.BorderSize = 0;
             btnApply.Click += (s, e) => ApplyAssociations();
@@ -500,13 +505,13 @@ namespace Smart7zLauncher
                 Text = "Windows 預設應用程式",
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                MinimumSize = new Size(140, 32),
-                Padding = new Padding(10, 3, 10, 3),
+                MinimumSize = ModernTheme.ScaleSize(140, 32, dpi),
+                Padding = ModernTheme.ScalePadding(10, 3, 10, 3, dpi),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = ModernTheme.SurfaceAlt,
                 ForeColor = ModernTheme.TextPrimary,
                 Cursor = Cursors.Hand,
-                Margin = new Padding(0, 0, 8, 4)
+                Margin = ModernTheme.ScalePadding(0, 0, 8, 4, dpi)
             };
             btnWinSettings.FlatAppearance.BorderColor = ModernTheme.Border;
             btnWinSettings.Click += (s, e) => FileAssociationManager.OpenWindowsDefaultAppsSettings();
@@ -517,13 +522,13 @@ namespace Smart7zLauncher
                 DialogResult = DialogResult.Cancel,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                MinimumSize = new Size(74, 32),
-                Padding = new Padding(10, 3, 10, 3),
+                MinimumSize = ModernTheme.ScaleSize(74, 32, dpi),
+                Padding = ModernTheme.ScalePadding(10, 3, 10, 3, dpi),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = ModernTheme.SurfaceAlt,
                 ForeColor = ModernTheme.TextPrimary,
                 Cursor = Cursors.Hand,
-                Margin = new Padding(0, 0, 0, 4)
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 4, dpi)
             };
             btnClose.FlatAppearance.BorderColor = ModernTheme.Border;
             actionRow.Controls.AddRange(new Control[] { btnApply, btnWinSettings, btnClose });
@@ -533,7 +538,7 @@ namespace Smart7zLauncher
                 Text = "移除所有副檔名關聯",
                 AutoSize = true,
                 LinkColor = Color.FromArgb(190, 50, 50),
-                Margin = new Padding(0, 0, 0, 12)
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 12, dpi)
             };
             linkRemove.LinkClicked += (s, e) => RemoveAssociations();
 
@@ -541,11 +546,11 @@ namespace Smart7zLauncher
             var win11Panel = new TableLayoutPanel
             {
                 ColumnCount = 1,
-                Width = 454,
+                Width = contentW,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 BackColor = ModernTheme.SidebarBg,
-                Padding = new Padding(12, 10, 12, 10),
+                Padding = ModernTheme.ScalePadding(12, 10, 12, 10, dpi),
                 Margin = new Padding(0)
             };
             win11Panel.Paint += (s, e) =>
@@ -560,17 +565,17 @@ namespace Smart7zLauncher
                 AutoSize = true,
                 Font = new Font("Microsoft JhengHei UI", 9f, FontStyle.Bold),
                 ForeColor = ModernTheme.TextPrimary,
-                Margin = new Padding(0, 0, 0, 4)
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 4, dpi)
             };
 
             _lblWin11Status = new Label
             {
                 Text = GetWin11MenuStatusText(),
                 AutoSize = true,
-                MaximumSize = new Size(426, 0),
+                MaximumSize = new Size(S(426), 0),
                 Font = new Font("Microsoft JhengHei UI", 8.25f),
                 ForeColor = Win11ContextMenuRegistrar.IsRegistered() ? Color.FromArgb(22, 130, 68) : ModernTheme.TextSecondary,
-                Margin = new Padding(0, 0, 0, 8)
+                Margin = ModernTheme.ScalePadding(0, 0, 0, 8, dpi)
             };
 
             var win11Btns = new FlowLayoutPanel
@@ -578,7 +583,7 @@ namespace Smart7zLauncher
                 FlowDirection = FlowDirection.LeftToRight,
                 AutoSize = true,
                 WrapContents = true,
-                MaximumSize = new Size(430, 0),
+                MaximumSize = new Size(S(430), 0),
                 Margin = new Padding(0)
             };
 
@@ -587,14 +592,14 @@ namespace Smart7zLauncher
                 Text = "安裝 Win11 右鍵選單",
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                MinimumSize = new Size(140, 30),
-                Padding = new Padding(10, 2, 10, 2),
+                MinimumSize = ModernTheme.ScaleSize(140, 30, dpi),
+                Padding = ModernTheme.ScalePadding(10, 2, 10, 2, dpi),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = ModernTheme.Surface,
                 ForeColor = ModernTheme.Accent,
                 Font = new Font("Microsoft JhengHei UI", 8.5f, FontStyle.Bold),
                 Cursor = Cursors.Hand,
-                Margin = new Padding(0, 0, 12, 2)
+                Margin = ModernTheme.ScalePadding(0, 0, 12, 2, dpi)
             };
             btnInstallWin11.FlatAppearance.BorderColor = ModernTheme.Accent;
             btnInstallWin11.Click += (s, e) =>
@@ -608,7 +613,7 @@ namespace Smart7zLauncher
                 Text = "移除右鍵選單",
                 AutoSize = true,
                 LinkColor = Color.FromArgb(190, 50, 50),
-                Margin = new Padding(0, 7, 12, 2)
+                Margin = ModernTheme.ScalePadding(0, 7, 12, 2, dpi)
             };
             linkUninstallWin11.LinkClicked += (s, e) =>
             {
@@ -621,7 +626,7 @@ namespace Smart7zLauncher
                 Text = "開啟右鍵設定",
                 AutoSize = true,
                 LinkColor = ModernTheme.Accent,
-                Margin = new Padding(0, 7, 0, 2)
+                Margin = ModernTheme.ScalePadding(0, 7, 0, 2, dpi)
             };
             linkCtxSettings.LinkClicked += (s, e) =>
             {
