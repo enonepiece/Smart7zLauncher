@@ -325,16 +325,21 @@ namespace Smart7zLauncher
                 return;
 
             var scaledFonts = new System.Collections.Generic.Dictionary<Font, Font>();
-            RescaleControlFontsRecursive(root, ratio, scaledFonts);
+            var createdFonts = new System.Collections.Generic.HashSet<Font>();
+            RescaleControlFontsRecursive(root, ratio, scaledFonts, createdFonts);
         }
 
-        private static void RescaleControlFontsRecursive(Control ctrl, float ratio, System.Collections.Generic.Dictionary<Font, Font> cache)
+        private static void RescaleControlFontsRecursive(
+            Control ctrl,
+            float ratio,
+            System.Collections.Generic.Dictionary<Font, Font> cache,
+            System.Collections.Generic.HashSet<Font> createdFonts)
         {
             if (ctrl == null)
                 return;
 
             Font oldFont = ctrl.Font;
-            if (oldFont != null)
+            if (oldFont != null && !createdFonts.Contains(oldFont))
             {
                 Font newFont;
                 if (!cache.TryGetValue(oldFont, out newFont))
@@ -342,6 +347,7 @@ namespace Smart7zLauncher
                     float nextSize = Math.Max(6.5f, Math.Min(36f, oldFont.Size * ratio));
                     newFont = new Font(oldFont.FontFamily, nextSize, oldFont.Style, oldFont.Unit);
                     cache[oldFont] = newFont;
+                    createdFonts.Add(newFont);
                 }
                 ctrl.Font = newFont;
             }
@@ -350,7 +356,7 @@ namespace Smart7zLauncher
             {
                 foreach (ToolStripItem item in strip.Items)
                 {
-                    if (item.Font != null)
+                    if (item.Font != null && !createdFonts.Contains(item.Font))
                     {
                         Font nf;
                         if (!cache.TryGetValue(item.Font, out nf))
@@ -358,6 +364,7 @@ namespace Smart7zLauncher
                             float nextSize = Math.Max(6.5f, Math.Min(36f, item.Font.Size * ratio));
                             nf = new Font(item.Font.FontFamily, nextSize, item.Font.Style, item.Font.Unit);
                             cache[item.Font] = nf;
+                            createdFonts.Add(nf);
                         }
                         item.Font = nf;
                     }
@@ -366,7 +373,7 @@ namespace Smart7zLauncher
 
             foreach (Control child in ctrl.Controls)
             {
-                RescaleControlFontsRecursive(child, ratio, cache);
+                RescaleControlFontsRecursive(child, ratio, cache, createdFonts);
             }
         }
 
