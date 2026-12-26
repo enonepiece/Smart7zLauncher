@@ -96,6 +96,22 @@ namespace Smart7zLauncher
         [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
         private static extern int SetWindowTheme(IntPtr hWnd, string pszSubAppName, string pszSubIdList);
 
+        private const int WM_DPICHANGED = 0x02E0;
+        private const uint SWP_NOZORDER = 0x0004;
+        private const uint SWP_NOACTIVATE = 0x0010;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
         private readonly SevenZipInfo _sevenZip;
         private readonly string _previewTempRoot;
         private readonly List<string> _dragTempDirs = new List<string>();
@@ -247,6 +263,63 @@ namespace Smart7zLauncher
             _imageList.Images.Add("file", ModernTheme.CreateFileTypeIcon("file", iconPx));
         }
 
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_DPICHANGED && IsHandleCreated)
+            {
+                int newDpi = (int)(m.WParam.ToInt64() & 0xFFFF);
+                if (newDpi >= 72 && newDpi <= 480)
+                {
+                    float oldScale = _dpiScale;
+                    float newScale = Math.Max(1.0f, Math.Min(3.0f, newDpi / 96f));
+                    float ratio = oldScale > 0.01f ? (newScale / oldScale) : 1.0f;
+                    int targetOuter = (int)Math.Round(_outerSplit.SplitterDistance * ratio);
+                    int targetLeft = (int)Math.Round(_leftSplit.SplitterDistance * ratio);
+                    RECT suggested = (RECT)Marshal.PtrToStructure(m.LParam, typeof(RECT));
+
+                    ApplyDpiScale(newScale, rescaleWindowSize: false);
+
+                    int w = Math.Max(MinimumSize.Width, suggested.Right - suggested.Left);
+                    int h = Math.Max(MinimumSize.Height, suggested.Bottom - suggested.Top);
+                    SetWindowPos(Handle, IntPtr.Zero, suggested.Left, suggested.Top, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+
+                    ApplySplitterTargets(targetOuter, targetLeft);
+                }
+                m.Result = IntPtr.Zero;
+                return;
+            }
+
+            base.WndProc(ref m);
+        }
+
+        private void ApplySplitterTargets(int targetOuter, int targetLeft)
+        {
+            try
+            {
+                int minL = Math.Min(S(160), Math.Max(80, _outerSplit.Width / 4));
+                int minR = Math.Min(S(260), Math.Max(120, _outerSplit.Width / 2));
+                _outerSplit.Panel1MinSize = minL;
+                _outerSplit.Panel2MinSize = minR;
+                int maxO = Math.Max(minL, _outerSplit.Width - minR - _outerSplit.SplitterWidth);
+                _outerSplit.SplitterDistance = Clamp(targetOuter, minL, maxO);
+            }
+            catch { }
+
+            try
+            {
+                if (!_leftSplit.Panel2Collapsed)
+                {
+                    int minT = Math.Min(S(80), Math.Max(50, _leftSplit.Height / 4));
+                    int minB = Math.Min(S(100), Math.Max(60, _leftSplit.Height / 3));
+                    _leftSplit.Panel1MinSize = minT;
+                    _leftSplit.Panel2MinSize = minB;
+                    int maxL = Math.Max(minT, _leftSplit.Height - minB - _leftSplit.SplitterWidth);
+                    _leftSplit.SplitterDistance = Clamp(targetLeft, minT, maxL);
+                }
+            }
+            catch { }
+        }
+
         private void OnFormDpiChanged(object sender, DpiChangedEventArgs e)
         {
             float newScale = Math.Max(1.0f, Math.Min(3.0f, e.DeviceDpiNew / 96f));
@@ -265,8 +338,10 @@ namespace Smart7zLauncher
             SuspendLayout();
             try
             {
-                // Rescale all control & ToolStrip fonts so text physically scales to the target monitor's DPI
+                // Rescale all control & ToolStrip/StatusStrip fonts so text physically scales to the target monitor's DPI
                 ModernTheme.RescaleControlFonts(this, oldScale, newScale);
+                if (_listContextMenu != null)
+                    _listContextMenu.Font = Font;
 
                 if (rescaleWindowSize && WindowState == FormWindowState.Normal)
                 {
@@ -301,6 +376,32 @@ namespace Smart7zLauncher
 
                 _outerSplit.SplitterWidth = S(4);
                 _leftSplit.SplitterWidth = S(4);
+                try
+                {
+                    int newOuter = (int)Math.Round(_outerSplit.SplitterDistance * ratio);
+                    int minL = Math.Min(S(160), Math.Max(80, _outerSplit.Width / 4));
+                    int minR = Math.Min(S(260), Math.Max(120, _outerSplit.Width / 2));
+                    _outerSplit.Panel1MinSize = minL;
+                    _outerSplit.Panel2MinSize = minR;
+                    int maxO = Math.Max(minL, _outerSplit.Width - minR - _outerSplit.SplitterWidth);
+                    _outerSplit.SplitterDistance = Clamp(newOuter, minL, maxO);
+                }
+                catch { }
+                try
+                {
+                    if (!_leftSplit.Panel2Collapsed)
+                    {
+                        int newLeft = (int)Math.Round(_leftSplit.SplitterDistance * ratio);
+                        int minT = Math.Min(S(80), Math.Max(50, _leftSplit.Height / 4));
+                        int minB = Math.Min(S(100), Math.Max(60, _leftSplit.Height / 3));
+                        _leftSplit.Panel1MinSize = minT;
+                        _leftSplit.Panel2MinSize = minB;
+                        int maxL = Math.Max(minT, _leftSplit.Height - minB - _leftSplit.SplitterWidth);
+                        _leftSplit.SplitterDistance = Clamp(newLeft, minT, maxL);
+                    }
+                }
+                catch { }
+
                 _treeView.ItemHeight = Math.Max(S(26), _treeView.Font.Height + S(8));
                 _treeView.Indent = S(18);
 
@@ -370,6 +471,7 @@ namespace Smart7zLauncher
                 GripStyle = ToolStripGripStyle.Hidden,
                 Renderer = new FluentToolStripRenderer(),
                 BackColor = ModernTheme.Surface,
+                Font = Font,
                 Padding = ModernTheme.ScalePadding(10, 6, 10, 6, _dpiScale),
                 ImageScalingSize = new Size(tbIconPx, tbIconPx),
                 CanOverflow = false
@@ -758,7 +860,8 @@ namespace Smart7zLauncher
                 Dock = DockStyle.Bottom,
                 SizingGrip = true,
                 BackColor = ModernTheme.SurfaceAlt,
-                Padding = new Padding(8, 2, 8, 2)
+                Font = Font,
+                Padding = ModernTheme.ScalePadding(8, 2, 8, 2, _dpiScale)
             };
             _statusStrip.Paint += (s, e) =>
             {
@@ -830,7 +933,7 @@ namespace Smart7zLauncher
 
         private void BuildListContextMenu()
         {
-            _listContextMenu = new ContextMenuStrip();
+            _listContextMenu = new ContextMenuStrip { Font = Font };
 
             var miOpen = new ToolStripMenuItem("開啟預覽 / 外部開啟");
             miOpen.Click += async (s, e) => await ActivateSelectedItemAsync();
