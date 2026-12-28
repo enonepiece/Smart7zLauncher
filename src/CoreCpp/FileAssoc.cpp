@@ -248,16 +248,56 @@ namespace smart7z
             bool ok = false;
             if (ShellExecuteExW(&sei) && sei.hProcess)
             {
-                WaitForSingleObject(sei.hProcess, 120000);
-                DWORD exitCode = 1;
+                const bool hasOwner = (owner != nullptr && IsWindow(owner));
+                if (hasOwner) EnableWindow(owner, FALSE);
+                HCURSOR oldCur = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+
+                constexpr ULONGLONG kTimeoutMs = 120000;
+                const ULONGLONG startTick = GetTickCount64();
+                while (true)
+                {
+                    const ULONGLONG elapsed = GetTickCount64() - startTick;
+                    if (elapsed >= kTimeoutMs) break;
+                    const DWORD remaining = static_cast<DWORD>(kTimeoutMs - elapsed);
+                    const DWORD waitRes = MsgWaitForMultipleObjects(1, &sei.hProcess, FALSE, remaining, QS_ALLINPUT);
+                    if (waitRes == WAIT_OBJECT_0)
+                        break;
+                    if (waitRes == WAIT_OBJECT_0 + 1)
+                    {
+                        MSG msg{};
+                        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
+                        {
+                            TranslateMessage(&msg);
+                            DispatchMessageW(&msg);
+                        }
+                        continue;
+                    }
+                    break;
+                }
+
+                SetCursor(oldCur);
+                if (hasOwner && IsWindow(owner))
+                {
+                    EnableWindow(owner, TRUE);
+                    SetForegroundWindow(owner);
+                }
+
+                DWORD exitCode = STILL_ACTIVE;
                 GetExitCodeProcess(sei.hProcess, &exitCode);
                 CloseHandle(sei.hProcess);
                 ok = (exitCode == 0);
                 if (!ok)
                 {
-                    outError = ReadUtf8FileTrimmed(errLogPath);
-                    if (outError.empty())
-                        outError = L"PowerShell 執行失敗（結束代碼：" + std::to_wstring(exitCode) + L"）。";
+                    if (exitCode == STILL_ACTIVE)
+                    {
+                        outError = L"操作逾時，請稍後再試或重新啟動檔案總管後再試。";
+                    }
+                    else
+                    {
+                        outError = ReadUtf8FileTrimmed(errLogPath);
+                        if (outError.empty())
+                            outError = L"PowerShell 執行失敗（結束代碼：" + std::to_wstring(exitCode) + L"）。";
+                    }
                 }
             }
             else
@@ -573,6 +613,13 @@ namespace smart7z
             L"if ($LASTEXITCODE -ne 0) {\n"
             L"    throw ('signtool.exe 簽章失敗：' + ($outSign -join \"`n\"))\n"
             L"}\n"
+            L"Get-Process -Name 'dllhost' -ErrorAction SilentlyContinue | ForEach-Object {\n"
+            L"    try {\n"
+            L"        if ($_.Modules | Where-Object { $_.ModuleName -ieq 'Smart7zShellExt.dll' }) {\n"
+            L"            Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue\n"
+            L"        }\n"
+            L"    } catch {}\n"
+            L"}\n"
             L"$Existing = Get-AppxPackage -Name 'Smart7zLauncher.ShellExt' -ErrorAction SilentlyContinue\n"
             L"if ($Existing) {\n"
             L"    Remove-AppxPackage -Package $Existing.PackageFullName\n"
@@ -608,8 +655,15 @@ namespace smart7z
     bool FileAssoc::UninstallWin11ContextMenuInteractive(HWND owner)
     {
         const std::wstring psScript =
+            L"Get-Process -Name 'dllhost' -ErrorAction SilentlyContinue | ForEach-Object {\n"
+            L"    try {\n"
+            L"        if ($_.Modules | Where-Object { $_.ModuleName -ieq 'Smart7zShellExt.dll' }) {\n"
+            L"            Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue\n"
+            L"        }\n"
+            L"    } catch {}\n"
+            L"}\n"
             L"Get-AppxPackage -Name 'Smart7zLauncher.ShellExt' -ErrorAction SilentlyContinue | Remove-AppxPackage -ErrorAction SilentlyContinue\n"
-            L"Get-ChildItem Cert:\\LocalMachine\\TrustedPeople -ErrorAction SilentlyContinue | Where-Object { $_.Subject -eq 'CN=Smart7zLauncherDev' } | Remove-Item -ErrorAction SilentlyContinue\n";
+            L"Get-ChildItem Cert:\\LocalMachine\\TrustedPeople -ErrorAction SilentlyContinue | Where-Object { $_.Subject -eq 'CN=Smart7zLauncherDev' } | Remove-Item -Confirm:$false -ErrorAction SilentlyContinue\n";
 
         std::wstring errMsg;
         bool cancelled = false;

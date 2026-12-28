@@ -779,6 +779,9 @@ namespace smart7z::ui
                     }
                     else if (id == 404)
                     {
+                        SetWindowTextW(st->hLblWin11, L"狀態：正在註冊 Windows 11 右鍵選單，請稍候...");
+                        InvalidateRect(hwnd, &st->win11CardRc, TRUE);
+                        UpdateWindow(hwnd);
                         FileAssoc::InstallWin11ContextMenuInteractive(hwnd);
                         st->win11Registered = FileAssoc::IsWin11ContextMenuRegistered();
                         SetWindowTextW(st->hLblWin11, st->win11Registered ? L"狀態：已註冊（Smart7z 原生右鍵選單）" : L"狀態：尚未註冊");
@@ -786,6 +789,9 @@ namespace smart7z::ui
                     }
                     else if (id == 405)
                     {
+                        SetWindowTextW(st->hLblWin11, L"狀態：正在移除 Windows 11 右鍵選單，請稍候...");
+                        InvalidateRect(hwnd, &st->win11CardRc, TRUE);
+                        UpdateWindow(hwnd);
                         FileAssoc::UninstallWin11ContextMenuInteractive(hwnd);
                         st->win11Registered = FileAssoc::IsWin11ContextMenuRegistered();
                         SetWindowTextW(st->hLblWin11, st->win11Registered ? L"狀態：已註冊（Smart7z 原生右鍵選單）" : L"狀態：尚未註冊");
