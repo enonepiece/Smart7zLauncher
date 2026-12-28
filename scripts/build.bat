@@ -27,15 +27,10 @@ if errorlevel 1 (
 )
 
 echo.
-echo [2/2] Publishing Smart7zShellExt.dll (.NET 8 Native AOT win-x64)...
-dotnet publish "%ROOT%\src\ShellExt\Smart7zShellExt.csproj" -c Release -r win-x64 -o "%ROOT%\src\ShellExt\bin\Release\net8.0-windows\win-x64\publish"
+echo [2/2] Building Smart7zShellExt.dll (Pure C++20 native win-x64, static /MT)...
+powershell -ExecutionPolicy Bypass -File "%ROOT%\scripts\build_cpp_shellext.ps1"
 if errorlevel 1 (
-    echo [ERROR] Failed to publish Smart7zShellExt.dll
-    exit /b 1
-)
-copy /y "%ROOT%\src\ShellExt\bin\Release\net8.0-windows\win-x64\publish\Smart7zShellExt.dll" "%DIST%\Smart7zShellExt.dll" >nul
-if errorlevel 1 (
-    echo [ERROR] Failed to copy Smart7zShellExt.dll to dist
+    echo [ERROR] Failed to build C++ Smart7zShellExt.dll
     exit /b 1
 )
 

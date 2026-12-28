@@ -1,0 +1,4 @@
+LIBRARY Smart7zShellExt
+EXPORTS
+    DllGetClassObject   PRIVATE
+    DllCanUnloadNow     PRIVATE
