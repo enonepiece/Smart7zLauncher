@@ -275,11 +275,11 @@ foreach ($fmt in $formats) {
     Write-MultiResIco $outIco $icoSizes $fmt
 }
 
-# 3. Generate Sparse Package PNG assets
+# 3. Generate high-DPI Sparse Package PNG assets (crisp at 100%-200% scaling & Search preview)
 foreach ($entry in @(
-    @{ Name = 'StoreLogo.png'; Size = 50 },
-    @{ Name = 'Square44x44Logo.png'; Size = 44 },
-    @{ Name = 'Square150x150Logo.png'; Size = 150 }
+    @{ Name = 'StoreLogo.png'; Size = 200 },
+    @{ Name = 'Square44x44Logo.png'; Size = 256 },
+    @{ Name = 'Square150x150Logo.png'; Size = 300 }
 )) {
     $bmp = Render-FluentArchiveBitmap `
         -size $entry.Size `

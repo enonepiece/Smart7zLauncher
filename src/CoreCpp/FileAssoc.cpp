@@ -555,7 +555,11 @@ namespace smart7z
             ExtractRcDataToFile(301, stageDir + L"\\AppxManifest.xml") &&
             ExtractRcDataToFile(302, assetsDir + L"\\StoreLogo.png") &&
             ExtractRcDataToFile(303, assetsDir + L"\\Square44x44Logo.png") &&
-            ExtractRcDataToFile(304, assetsDir + L"\\Square150x150Logo.png");
+            ExtractRcDataToFile(303, assetsDir + L"\\Square44x44Logo.scale-200.png") &&
+            ExtractRcDataToFile(303, assetsDir + L"\\Square44x44Logo.targetsize-256_altform-unplated.png") &&
+            ExtractRcDataToFile(303, assetsDir + L"\\Square44x44Logo.targetsize-48_altform-unplated.png") &&
+            ExtractRcDataToFile(304, assetsDir + L"\\Square150x150Logo.png") &&
+            ExtractRcDataToFile(304, assetsDir + L"\\Square150x150Logo.scale-200.png");
 
         if (!extracted)
         {
@@ -570,7 +574,11 @@ namespace smart7z
         {
             ExtractRcDataToFile(302, distAssetsDir + L"\\StoreLogo.png");
             ExtractRcDataToFile(303, distAssetsDir + L"\\Square44x44Logo.png");
+            ExtractRcDataToFile(303, distAssetsDir + L"\\Square44x44Logo.scale-200.png");
+            ExtractRcDataToFile(303, distAssetsDir + L"\\Square44x44Logo.targetsize-256_altform-unplated.png");
+            ExtractRcDataToFile(303, distAssetsDir + L"\\Square44x44Logo.targetsize-48_altform-unplated.png");
             ExtractRcDataToFile(304, distAssetsDir + L"\\Square150x150Logo.png");
+            ExtractRcDataToFile(304, distAssetsDir + L"\\Square150x150Logo.scale-200.png");
         }
 
         const std::wstring msixPath = std::wstring(tempDir) + L"Smart7zSparse.msix";
