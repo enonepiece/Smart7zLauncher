@@ -28,6 +28,21 @@ function Find-VcVars64 {
     foreach ($c in $candidates) {
         if (Test-Path $c) { return $c }
     }
+
+    $vswhere = "C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe"
+    if (Test-Path $vswhere) {
+        $installPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        if ($installPath) {
+            $vc = Join-Path $installPath "VC\Auxiliary\Build\vcvars64.bat"
+            if (Test-Path $vc) { return $vc }
+        }
+    }
+
+    if ($env:VSINSTALLDIR) {
+        $vc = Join-Path $env:VSINSTALLDIR "VC\Auxiliary\Build\vcvars64.bat"
+        if (Test-Path $vc) { return $vc }
+    }
+
     return $null
 }
 
