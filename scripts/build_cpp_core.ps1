@@ -44,7 +44,7 @@ $srcList = $libSources -join " "
 $testBlock = if (-not $SkipTests) {
 @"
 echo [C++20] Compiling CoreTests.exe...
-cl /nologo /std:c++20 /O2 /MT /W4 /WX /EHsc /utf-8 /GS /guard:cf /Fo"$BuildDir\CoreTests.obj" "$SrcDir\tests\CoreTests.cpp" "$BuildDir\smart7z_core.lib" crypt32.lib winhttp.lib version.lib ole32.lib shell32.lib shlwapi.lib advapi32.lib /link /DYNAMICBASE /NXCOMPAT /GUARD:CF /OUT:"$BuildDir\CoreTests.exe"
+cl /nologo /std:c++20 /O2 /GL /MT /W4 /WX /EHsc /utf-8 /GS /guard:cf /Fo"$BuildDir\CoreTests.obj" "$SrcDir\tests\CoreTests.cpp" "$BuildDir\smart7z_core.lib" crypt32.lib winhttp.lib version.lib ole32.lib shell32.lib shlwapi.lib advapi32.lib /link /LTCG /DYNAMICBASE /NXCOMPAT /GUARD:CF /OUT:"$BuildDir\CoreTests.exe"
 if errorlevel 1 exit /b 1
 echo [C++20] Running CoreTests.exe...
 "$BuildDir\CoreTests.exe" "$TestZip"
@@ -57,9 +57,9 @@ if errorlevel 1 exit /b 1
 call "$vcVars" >nul
 if errorlevel 1 exit /b 1
 echo [C++20] Compiling smart7z_core.lib...
-cl /nologo /std:c++20 /O2 /MT /W4 /WX /EHsc /utf-8 /GS /guard:cf /c /Fo"$BuildDir\\" $srcList
+cl /nologo /std:c++20 /O2 /GL /MT /W4 /WX /EHsc /utf-8 /GS /guard:cf /c /Fo"$BuildDir\\" $srcList
 if errorlevel 1 exit /b 1
-lib /nologo /OUT:"$BuildDir\smart7z_core.lib" "$BuildDir\UiSettings.obj" "$BuildDir\ZipFastReader.obj" "$BuildDir\SevenZipEngine.obj" "$BuildDir\PasswordStore.obj" "$BuildDir\UpdateChecker.obj" "$BuildDir\FileAssoc.obj"
+lib /nologo /LTCG /OUT:"$BuildDir\smart7z_core.lib" "$BuildDir\UiSettings.obj" "$BuildDir\ZipFastReader.obj" "$BuildDir\SevenZipEngine.obj" "$BuildDir\PasswordStore.obj" "$BuildDir\UpdateChecker.obj" "$BuildDir\FileAssoc.obj"
 if errorlevel 1 exit /b 1
 $testBlock
 exit /b 0

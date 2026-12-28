@@ -39,6 +39,15 @@ namespace smart7z::ui
     {
         ThemePalette g_theme{};
         ULONG_PTR g_gdiplusToken = 0;
+
+        void EnsureGdiplus()
+        {
+            if (!g_gdiplusToken)
+            {
+                Gdiplus::GdiplusStartupInput input;
+                Gdiplus::GdiplusStartup(&g_gdiplusToken, &input, nullptr);
+            }
+        }
         constexpr const wchar_t* kHoverProp = L"S7Z_HOVER";
         constexpr UINT_PTR kHoverSubclassId = 7001;
 
@@ -268,9 +277,6 @@ namespace smart7z::ui
     {
         ShutdownTheme();
 
-        Gdiplus::GdiplusStartupInput input;
-        Gdiplus::GdiplusStartup(&g_gdiplusToken, &input, nullptr);
-
         bool dark = false;
         if (EqualsIgnoreCase(mode, L"Dark"))
             dark = true;
@@ -483,6 +489,7 @@ namespace smart7z::ui
         COLORREF customTextColor)
     {
         if (!dis) return;
+        EnsureGdiplus();
         const auto& t = GetTheme();
         const bool disabled = (dis->itemState & ODS_DISABLED) != 0;
         const bool pressed = (dis->itemState & ODS_SELECTED) != 0;
@@ -607,6 +614,7 @@ namespace smart7z::ui
     void DrawFluentCheckbox(const DRAWITEMSTRUCT* dis, bool checked, float dpi)
     {
         if (!dis) return;
+        EnsureGdiplus();
         const auto& t = GetTheme();
         const bool disabled = (dis->itemState & ODS_DISABLED) != 0;
         const RECT& rc = dis->rcItem;

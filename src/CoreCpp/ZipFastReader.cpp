@@ -210,7 +210,7 @@ namespace smart7z
             size_t totalRead = 0;
             while (totalRead < out.size())
             {
-                const DWORD toRead = static_cast<DWORD>(std::min<size_t>(out.size() - totalRead, 64 * 1024));
+                const DWORD toRead = static_cast<DWORD>(std::min<size_t>(out.size() - totalRead, 4 * 1024 * 1024));
                 DWORD readNow = 0;
                 if (!ReadFile(hFile, out.data() + totalRead, toRead, &readNow, nullptr) || readNow == 0)
                     return false;

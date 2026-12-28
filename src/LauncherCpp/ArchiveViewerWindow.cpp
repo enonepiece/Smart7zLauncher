@@ -114,12 +114,58 @@ namespace smart7z::ui
 
         int GetSystemSmallIconIndex(const std::wstring& fileName, bool isDir)
         {
+            static int s_dirIcon = -1;
+            static std::unordered_map<std::wstring, int> s_extIconCache;
+
+            if (isDir)
+            {
+                if (s_dirIcon < 0)
+                {
+                    SHFILEINFOW sfi{};
+                    if (SHGetFileInfoW(L"folder", FILE_ATTRIBUTE_DIRECTORY, &sfi, sizeof(sfi),
+                            SHGFI_SYSICONINDEX | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES))
+                        s_dirIcon = sfi.iIcon;
+                    else
+                        s_dirIcon = 0;
+                }
+                return s_dirIcon;
+            }
+
+            const std::wstring ext = GetExtensionLower(fileName);
+            auto it = s_extIconCache.find(ext);
+            if (it != s_extIconCache.end())
+                return it->second;
+
             SHFILEINFOW sfi{};
-            const DWORD attrs = isDir ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
-            const wchar_t* name = isDir ? L"folder" : fileName.c_str();
-            if (SHGetFileInfoW(name, attrs, &sfi, sizeof(sfi), SHGFI_SYSICONINDEX | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES))
-                return sfi.iIcon;
-            return 0;
+            const std::wstring probe = ext.empty() ? L"file" : (L"x" + ext);
+            const int iconIdx = SHGetFileInfoW(probe.c_str(), FILE_ATTRIBUTE_NORMAL, &sfi, sizeof(sfi),
+                SHGFI_SYSICONINDEX | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES) ? sfi.iIcon : 0;
+            s_extIconCache.emplace(ext, iconIdx);
+            return iconIdx;
+        }
+
+        bool ContainsIgnoreCaseAscii(std::wstring_view hay, std::wstring_view needleLower)
+        {
+            if (needleLower.empty()) return true;
+            if (hay.size() < needleLower.size()) return false;
+            const size_t limit = hay.size() - needleLower.size();
+            for (size_t i = 0; i <= limit; ++i)
+            {
+                bool match = true;
+                for (size_t j = 0; j < needleLower.size(); ++j)
+                {
+                    wchar_t c = hay[i + j];
+                    if (c >= L'A' && c <= L'Z')
+                        c = static_cast<wchar_t>(c - L'A' + L'a');
+                    if (c != needleLower[j])
+                    {
+                        match = false;
+                        break;
+                    }
+                }
+                if (match) return true;
+            }
+            return false;
         }
 
         std::wstring PickExtractFolder(HWND owner, const wchar_t* title)
@@ -454,12 +500,11 @@ namespace smart7z::ui
                 CreateFonts();
                 CreateControls();
                 LayoutAll();
+                if (!m_initialArchive.empty() && FileExistsW(m_initialArchive))
+                    StartLoadArchive(m_initialArchive, true);
                 CenterWindowOnMonitor(m_hwnd, nullptr);
                 ShowWindow(m_hwnd, m_settings.windowMaximized ? SW_SHOWMAXIMIZED : SW_SHOW);
                 UpdateWindow(m_hwnd);
-
-                if (!m_initialArchive.empty() && FileExistsW(m_initialArchive))
-                    StartLoadArchive(m_initialArchive, true);
 
                 StartUpdateCheck(false);
 
@@ -571,7 +616,7 @@ namespace smart7z::ui
                     ShowWindow(m_preview.GetHwnd(), SW_HIDE);
 
                 m_hList = CreateWindowExW(0, WC_LISTVIEWW, nullptr,
-                    WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS,
+                    WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS | LVS_OWNERDATA,
                     0, 0, 400, 300, m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdListView)), nullptr, nullptr);
                 SendMessageW(m_hList, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFontBody), TRUE);
                 ListView_SetExtendedListViewStyle(m_hList, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
@@ -857,6 +902,7 @@ namespace smart7z::ui
             void PopulateTree()
             {
                 m_suppressTree = true;
+                SendMessageW(m_hTree, WM_SETREDRAW, FALSE, 0);
                 TreeView_DeleteAllItems(m_hTree);
                 m_treePaths.clear();
 
@@ -907,32 +953,37 @@ namespace smart7z::ui
                     TreeView_SelectItem(m_hTree, hRoot);
                 }
 
+                SendMessageW(m_hTree, WM_SETREDRAW, TRUE, 0);
+                InvalidateRect(m_hTree, nullptr, TRUE);
                 m_suppressTree = false;
             }
 
             void PopulateList()
             {
                 SendMessageW(m_hList, WM_SETREDRAW, FALSE, 0);
-                ListView_DeleteAllItems(m_hList);
+                ListView_SetItemState(m_hList, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
                 m_visibleIndices.clear();
 
                 if (m_currentArchive.empty())
                 {
+                    m_activeSearchQuery.clear();
+                    ListView_SetItemCountEx(m_hList, 0, LVSICF_NOINVALIDATEALL);
                     SetWindowTextW(m_hTxtPath, L"");
                     SendMessageW(m_hList, WM_SETREDRAW, TRUE, 0);
+                    InvalidateRect(m_hList, nullptr, TRUE);
                     return;
                 }
 
                 wchar_t qBuf[256]{};
                 GetWindowTextW(m_hTxtSearch, qBuf, 256);
-                const std::wstring query = ToLowerAscii(qBuf);
+                m_activeSearchQuery = ToLowerAscii(qBuf);
 
-                if (!query.empty())
+                if (!m_activeSearchQuery.empty())
                 {
                     SetWindowTextW(m_hTxtPath, (GetFileName(m_currentArchive) + L"  [搜尋: " + qBuf + L"]").c_str());
                     for (size_t i = 0; i < m_entries.size(); ++i)
                     {
-                        if (ToLowerAscii(m_entries[i].fullPath).find(query) != std::wstring::npos)
+                        if (ContainsIgnoreCaseAscii(m_entries[i].fullPath, m_activeSearchQuery))
                             m_visibleIndices.push_back(i);
                     }
                 }
@@ -966,40 +1017,7 @@ namespace smart7z::ui
                     return m_sortAsc ? (cmp < 0) : (cmp > 0);
                 });
 
-                ListView_SetItemCount(m_hList, static_cast<int>(m_visibleIndices.size()));
-                for (int row = 0; row < static_cast<int>(m_visibleIndices.size()); ++row)
-                {
-                    const auto& e = m_entries[m_visibleIndices[static_cast<size_t>(row)]];
-                    std::wstring dispName = query.empty() ? e.name : e.fullPath;
-                    if (!e.isDirectory && e.isEncrypted)
-                        dispName += L" *";
-
-                    LVITEMW lvi{};
-                    lvi.mask = LVIF_TEXT | LVIF_IMAGE | LVIF_PARAM;
-                    lvi.iItem = row;
-                    lvi.pszText = const_cast<LPWSTR>(dispName.c_str());
-                    lvi.iImage = GetSystemSmallIconIndex(e.name, e.isDirectory);
-                    lvi.lParam = static_cast<LPARAM>(m_visibleIndices[static_cast<size_t>(row)]);
-                    ListView_InsertItem(m_hList, &lvi);
-
-                    if (!e.isDirectory)
-                    {
-                        const std::wstring sz = FormatBytes(e.size);
-                        const std::wstring pk = FormatBytes(e.packedSize);
-                        const std::wstring attr = e.isEncrypted ? (e.attributes + L" *") : e.attributes;
-                        ListView_SetItemText(m_hList, row, 1, const_cast<LPWSTR>(sz.c_str()));
-                        ListView_SetItemText(m_hList, row, 2, const_cast<LPWSTR>(pk.c_str()));
-                        ListView_SetItemText(m_hList, row, 3, const_cast<LPWSTR>(e.modified.c_str()));
-                        ListView_SetItemText(m_hList, row, 4, const_cast<LPWSTR>(attr.c_str()));
-                        ListView_SetItemText(m_hList, row, 5, const_cast<LPWSTR>(e.crc.c_str()));
-                    }
-                    else
-                    {
-                        ListView_SetItemText(m_hList, row, 3, const_cast<LPWSTR>(e.modified.c_str()));
-                        ListView_SetItemText(m_hList, row, 4, const_cast<LPWSTR>(L"資料夾"));
-                    }
-                }
-
+                ListView_SetItemCountEx(m_hList, static_cast<int>(m_visibleIndices.size()), LVSICF_NOINVALIDATEALL);
                 SendMessageW(m_hList, WM_SETREDRAW, TRUE, 0);
                 InvalidateRect(m_hList, nullptr, TRUE);
                 UpdateStatusBar();
@@ -1011,11 +1029,8 @@ namespace smart7z::ui
                 int item = -1;
                 while ((item = ListView_GetNextItem(m_hList, item, LVNI_SELECTED)) != -1)
                 {
-                    LVITEMW lvi{};
-                    lvi.mask = LVIF_PARAM;
-                    lvi.iItem = item;
-                    if (ListView_GetItem(m_hList, &lvi))
-                        out.push_back(static_cast<size_t>(lvi.lParam));
+                    if (item >= 0 && static_cast<size_t>(item) < m_visibleIndices.size())
+                        out.push_back(m_visibleIndices[static_cast<size_t>(item)]);
                 }
                 return out;
             }
@@ -1849,7 +1864,47 @@ namespace smart7z::ui
                     }
                     else if (hdr->idFrom == kIdListView)
                     {
-                        if (hdr->code == LVN_BEGINDRAG)
+                        if (hdr->code == LVN_GETDISPINFOW)
+                        {
+                            auto* di = reinterpret_cast<NMLVDISPINFOW*>(lParam);
+                            if (di->item.iItem >= 0 && static_cast<size_t>(di->item.iItem) < m_visibleIndices.size())
+                            {
+                                const auto& e = m_entries[m_visibleIndices[static_cast<size_t>(di->item.iItem)]];
+                                if (di->item.mask & LVIF_IMAGE)
+                                    di->item.iImage = GetSystemSmallIconIndex(e.name, e.isDirectory);
+                                if ((di->item.mask & LVIF_TEXT) && di->item.pszText && di->item.cchTextMax > 0)
+                                {
+                                    std::wstring text;
+                                    switch (di->item.iSubItem)
+                                    {
+                                    case 0:
+                                        text = m_activeSearchQuery.empty() ? e.name : e.fullPath;
+                                        if (!e.isDirectory && e.isEncrypted)
+                                            text += L" *";
+                                        break;
+                                    case 1:
+                                        if (!e.isDirectory) text = FormatBytes(e.size);
+                                        break;
+                                    case 2:
+                                        if (!e.isDirectory) text = FormatBytes(e.packedSize);
+                                        break;
+                                    case 3:
+                                        text = e.modified;
+                                        break;
+                                    case 4:
+                                        text = e.isDirectory ? L"資料夾" : (e.isEncrypted ? (e.attributes + L" *") : e.attributes);
+                                        break;
+                                    case 5:
+                                        if (!e.isDirectory) text = e.crc;
+                                        break;
+                                    default:
+                                        break;
+                                    }
+                                    wcsncpy_s(di->item.pszText, static_cast<size_t>(di->item.cchTextMax), text.c_str(), _TRUNCATE);
+                                }
+                            }
+                        }
+                        else if (hdr->code == LVN_BEGINDRAG)
                         {
                             OnListViewBeginDrag();
                         }
@@ -2116,6 +2171,7 @@ namespace smart7z::ui
             std::vector<ArchiveEntry> m_entries;
             std::unordered_map<std::wstring, std::vector<size_t>> m_entriesByParent;
             std::vector<size_t> m_visibleIndices;
+            std::wstring m_activeSearchQuery;
             std::unordered_map<HTREEITEM, std::wstring> m_treePaths;
         };
     }
