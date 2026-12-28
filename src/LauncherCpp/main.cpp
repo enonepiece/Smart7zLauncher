@@ -11,6 +11,7 @@
 
 #include <commctrl.h>
 #include <objbase.h>
+#include <ole2.h>
 #include <shellapi.h>
 
 #pragma comment(lib, "comctl32.lib")
@@ -30,7 +31,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
                 ICC_BAR_CLASSES | ICC_STANDARD_CLASSES | ICC_WIN95_CLASSES;
     InitCommonControlsEx(&icc);
 
-    const HRESULT hrCom = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    const HRESULT hrOle = OleInitialize(nullptr);
     const UiSettings settings = UiSettings::Load();
     ui::InitTheme(settings.themeMode);
 
@@ -147,6 +148,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
     }
 
     ui::ShutdownTheme();
-    if (SUCCEEDED(hrCom)) CoUninitialize();
+    if (SUCCEEDED(hrOle)) OleUninitialize();
     return exitCode;
 }
