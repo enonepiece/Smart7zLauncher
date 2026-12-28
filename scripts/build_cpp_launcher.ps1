@@ -1,5 +1,6 @@
 param(
-    [switch]$SkipCoreBuild
+    [switch]$SkipCoreBuild,
+    [string]$OutputExeName = "Smart7zLauncherCpp.exe"
 )
 
 $ErrorActionPreference = "Stop"
@@ -40,25 +41,29 @@ $cppFiles = @(
     "ProgressDialog.cpp",
     "CommonDialogs.cpp",
     "SmartOperations.cpp",
+    "FeatureDialogs.cpp",
+    "PreviewPane.cpp",
+    "ArchiveViewerWindow.cpp",
     "main.cpp"
-) | ForEach-Object { "`"$SrcDir\$_`"" }
-$srcList = $cppFiles -join " "
+)
+$srcList = ($cppFiles | ForEach-Object { "`"$SrcDir\$_`"" }) -join " "
+$objList = ($cppFiles | ForEach-Object { "`"$BuildDir\$([IO.Path]::GetFileNameWithoutExtension($_)).obj`"" }) -join " "
 
 @"
 @echo off
 call "$vcVars" >nul
 if errorlevel 1 exit /b 1
 pushd "$SrcDir"
-rc /nologo /fo"$BuildDir\Smart7zFast.res" "Smart7zFast.rc"
+rc /nologo /fo"$BuildDir\Smart7zLauncherCpp.res" "Smart7zFast.rc"
 if errorlevel 1 (
     popd
     exit /b 1
 )
 popd
-echo [C++20] Compiling Smart7zFast.exe (static /MT, /O2 /Os)...
+echo [C++20] Compiling $OutputExeName (static /MT, /O2 /Os)...
 cl /nologo /std:c++20 /O2 /Os /MT /W4 /WX /EHsc /utf-8 /GS /guard:cf /c /Fo"$BuildDir\\" $srcList
 if errorlevel 1 exit /b 1
-link /nologo /SUBSYSTEM:WINDOWS /OPT:REF /OPT:ICF /DYNAMICBASE /NXCOMPAT /GUARD:CF /OUT:"$BuildDir\Smart7zFast.exe" "$BuildDir\Win32Theme.obj" "$BuildDir\ProgressDialog.obj" "$BuildDir\CommonDialogs.obj" "$BuildDir\SmartOperations.obj" "$BuildDir\main.obj" "$BuildDir\Smart7zFast.res" "$CoreBuild\smart7z_core.lib" comctl32.lib dwmapi.lib shcore.lib gdi32.lib user32.lib ole32.lib shell32.lib shlwapi.lib advapi32.lib crypt32.lib winhttp.lib version.lib
+link /nologo /SUBSYSTEM:WINDOWS /OPT:REF /OPT:ICF /DYNAMICBASE /NXCOMPAT /GUARD:CF /OUT:"$BuildDir\$OutputExeName" $objList "$BuildDir\Smart7zLauncherCpp.res" "$CoreBuild\smart7z_core.lib" comctl32.lib comdlg32.lib dwmapi.lib shcore.lib uxtheme.lib windowscodecs.lib gdi32.lib user32.lib ole32.lib shell32.lib shlwapi.lib advapi32.lib crypt32.lib winhttp.lib version.lib
 if errorlevel 1 exit /b 1
 exit /b 0
 "@ | Set-Content -Path $wrapperBat -Encoding ASCII
@@ -67,8 +72,8 @@ exit /b 0
 $rc = $LASTEXITCODE
 Remove-Item -Path $wrapperBat -Force -ErrorAction SilentlyContinue
 if ($rc -ne 0) {
-    throw "Smart7zFast build failed with exit code $rc"
+    throw "Smart7zLauncherCpp build failed with exit code $rc"
 }
 
-$exeInfo = Get-Item (Join-Path $BuildDir "Smart7zFast.exe")
+$exeInfo = Get-Item (Join-Path $BuildDir $OutputExeName)
 Write-Host ("  Built: {0} ({1:N0} bytes / {2:F1} KB)" -f $exeInfo.FullName, $exeInfo.Length, ($exeInfo.Length / 1KB)) -ForegroundColor Green

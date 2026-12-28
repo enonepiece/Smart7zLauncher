@@ -1,8 +1,11 @@
 #include "../CoreCpp/CoreTypes.h"
+#include "../CoreCpp/FileAssoc.h"
 #include "../CoreCpp/SevenZipEngine.h"
 #include "../CoreCpp/UiSettings.h"
 #include "../CoreCpp/ZipFastReader.h"
+#include "ArchiveViewerWindow.h"
 #include "CommonDialogs.h"
+#include "FeatureDialogs.h"
 #include "SmartOperations.h"
 #include "Win32Theme.h"
 
@@ -23,7 +26,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
 
     INITCOMMONCONTROLSEX icc{};
     icc.dwSize = sizeof(icc);
-    icc.dwICC = ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES | ICC_WIN95_CLASSES;
+    icc.dwICC = ICC_PROGRESS_CLASS | ICC_LISTVIEW_CLASSES | ICC_TREEVIEW_CLASSES |
+                ICC_BAR_CLASSES | ICC_STANDARD_CLASSES | ICC_WIN95_CLASSES;
     InitCommonControlsEx(&icc);
 
     const HRESULT hrCom = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -34,7 +38,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
 
     bool deleteAfter = false;
+    bool viewMode = false;
     bool quickZip = false;
+    bool compressMode = false;
+    bool registerAssoc = false;
+    bool unregisterAssoc = false;
+    bool installWin11Menu = false;
+    bool uninstallWin11Menu = false;
     std::vector<std::wstring> inputPaths;
 
     if (argv)
@@ -42,23 +52,16 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
         for (int i = 1; i < argc; ++i)
         {
             const std::wstring arg = argv[i];
-            if (arg.empty())
-                continue;
+            if (arg.empty()) continue;
 
-            if (EqualsIgnoreCase(arg, L"--delete-after"))
-            {
-                deleteAfter = true;
-                continue;
-            }
-            if (EqualsIgnoreCase(arg, L"--quick-zip"))
-            {
-                quickZip = true;
-                continue;
-            }
-            if (EqualsIgnoreCase(arg, L"--view") || EqualsIgnoreCase(arg, L"--compress"))
-            {
-                continue;
-            }
+            if (EqualsIgnoreCase(arg, L"--delete-after")) { deleteAfter = true; continue; }
+            if (EqualsIgnoreCase(arg, L"--view")) { viewMode = true; continue; }
+            if (EqualsIgnoreCase(arg, L"--quick-zip")) { quickZip = true; continue; }
+            if (EqualsIgnoreCase(arg, L"--compress")) { compressMode = true; continue; }
+            if (EqualsIgnoreCase(arg, L"--register-assoc")) { registerAssoc = true; continue; }
+            if (EqualsIgnoreCase(arg, L"--unregister-assoc")) { unregisterAssoc = true; continue; }
+            if (EqualsIgnoreCase(arg, L"--install-win11-menu")) { installWin11Menu = true; continue; }
+            if (EqualsIgnoreCase(arg, L"--uninstall-win11-menu")) { uninstallWin11Menu = true; continue; }
 
             if (FileExistsW(arg) || DirectoryExistsW(arg))
             {
@@ -72,52 +75,73 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR pCmdLine
         LocalFree(argv);
     }
 
-    auto sevenZip = SevenZipEngine::LocateSevenZip();
-    if (!sevenZip.has_value())
-    {
-        ui::ShowMissingSevenZipDialog();
-        ui::ShutdownTheme();
-        if (SUCCEEDED(hrCom)) CoUninitialize();
-        return 1;
-    }
-
     int exitCode = 0;
-    if (quickZip)
+    wchar_t exePath[MAX_PATH * 2]{};
+    GetModuleFileNameW(nullptr, exePath, MAX_PATH * 2);
+
+    if (installWin11Menu)
     {
-        exitCode = ui::QuickCompressToZip(*sevenZip, inputPaths);
+        exitCode = FileAssoc::InstallWin11ContextMenuInteractive(nullptr) ? 0 : 1;
+    }
+    else if (uninstallWin11Menu)
+    {
+        exitCode = FileAssoc::UninstallWin11ContextMenuInteractive(nullptr) ? 0 : 1;
+    }
+    else if (registerAssoc)
+    {
+        FileAssoc::RegisterAssociations(FileAssoc::SupportedExtensions(), exePath);
+    }
+    else if (unregisterAssoc)
+    {
+        FileAssoc::UnregisterAll();
     }
     else
     {
-        std::vector<std::wstring> archives;
-        for (const auto& p : inputPaths)
+        auto sevenZip = SevenZipEngine::LocateSevenZip();
+        if (!sevenZip.has_value())
         {
-            if (FileExistsW(p))
-                archives.push_back(p);
+            ui::ShowMissingSevenZipDialog();
+            exitCode = 1;
         }
-
-        if (archives.empty())
+        else if (quickZip)
         {
-            MessageBoxW(
-                nullptr,
-                L"Smart7zFast（Phase 2 快速路徑）\n\n請傳入壓縮檔路徑或使用 --quick-zip 參數。\n完整 GUI 檢視器將於 Phase 3 完成。",
-                L"Smart7zFast",
-                MB_OK | MB_ICONINFORMATION);
+            exitCode = ui::QuickCompressToZip(*sevenZip, inputPaths);
+        }
+        else if (compressMode)
+        {
+            const std::wstring created = ui::ShowCreateArchiveDialog(nullptr, *sevenZip, inputPaths);
+            exitCode = created.empty() ? 1 : 0;
         }
         else
         {
-            for (size_t i = 0; i < archives.size(); ++i)
+            std::vector<std::wstring> archives;
+            for (const auto& p : inputPaths)
             {
-                const std::wstring& archive = archives[i];
-                const std::wstring mcp = sevenZip->SupportsMcp()
-                    ? ZipFastReader::DetectMcpArgument(archive)
-                    : L"";
-                std::wstring batchLabel;
-                if (archives.size() > 1)
-                    batchLabel = L"(" + std::to_wstring(i + 1) + L"/" + std::to_wstring(archives.size()) + L")";
+                if (FileExistsW(p))
+                    archives.push_back(p);
+            }
 
-                const int rc = ui::SmartExtract(*sevenZip, archive, mcp, deleteAfter, L"", nullptr, batchLabel);
-                if (rc != 0)
-                    exitCode = rc;
+            if (viewMode || archives.empty())
+            {
+                const std::wstring initial = archives.empty() ? L"" : archives[0];
+                exitCode = ui::RunArchiveViewerWindow(*sevenZip, initial);
+            }
+            else
+            {
+                for (size_t i = 0; i < archives.size(); ++i)
+                {
+                    const std::wstring& archive = archives[i];
+                    const std::wstring mcp = sevenZip->SupportsMcp()
+                        ? ZipFastReader::DetectMcpArgument(archive)
+                        : L"";
+                    std::wstring batchLabel;
+                    if (archives.size() > 1)
+                        batchLabel = L"(" + std::to_wstring(i + 1) + L"/" + std::to_wstring(archives.size()) + L")";
+
+                    const int rc = ui::SmartExtract(*sevenZip, archive, mcp, deleteAfter, L"", nullptr, batchLabel);
+                    if (rc != 0)
+                        exitCode = rc;
+                }
             }
         }
     }

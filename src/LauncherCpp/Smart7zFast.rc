@@ -1,4 +1,20 @@
 #include <windows.h>
+#include "ResourceIds.h"
 
-101 ICON "..\\Launcher\\Assets\\Smart7zLauncher.ico"
-1 RT_MANIFEST "..\\Launcher\\app.manifest"
+IDI_APP_MAIN      ICON        "..\\Launcher\\Assets\\Smart7zLauncher.ico"
+1                 RT_MANIFEST "..\\Launcher\\app.manifest"
+
+IDR_ICON_ZIP      RCDATA "..\\Launcher\\Assets\\Icons\\zip.ico"
+IDR_ICON_7Z       RCDATA "..\\Launcher\\Assets\\Icons\\7z.ico"
+IDR_ICON_RAR      RCDATA "..\\Launcher\\Assets\\Icons\\rar.ico"
+IDR_ICON_TAR      RCDATA "..\\Launcher\\Assets\\Icons\\tar.ico"
+IDR_ICON_GZ       RCDATA "..\\Launcher\\Assets\\Icons\\gz.ico"
+IDR_ICON_XZ       RCDATA "..\\Launcher\\Assets\\Icons\\xz.ico"
+IDR_ICON_BZ2      RCDATA "..\\Launcher\\Assets\\Icons\\bz2.ico"
+IDR_ICON_ISO      RCDATA "..\\Launcher\\Assets\\Icons\\iso.ico"
+IDR_ICON_001      RCDATA "..\\Launcher\\Assets\\Icons\\001.ico"
+
+IDR_APPX_MANIFEST RCDATA "..\\..\\packaging\\AppxManifest.xml"
+IDR_PNG_STORE     RCDATA "..\\..\\packaging\\Assets\\StoreLogo.png"
+IDR_PNG_44        RCDATA "..\\..\\packaging\\Assets\\Square44x44Logo.png"
+IDR_PNG_150       RCDATA "..\\..\\packaging\\Assets\\Square150x150Logo.png"
