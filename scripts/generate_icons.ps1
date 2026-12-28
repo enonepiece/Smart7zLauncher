@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
 $RootDir = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$LauncherAssetsDir = Join-Path $RootDir 'src\Launcher\Assets'
+$LauncherAssetsDir = Join-Path $RootDir 'src\LauncherCpp\Assets'
 $FormatIconsDir = Join-Path $LauncherAssetsDir 'Icons'
 $PackageAssetsDir = Join-Path $RootDir 'packaging\Assets'
 New-Item -ItemType Directory -Force -Path $LauncherAssetsDir, $FormatIconsDir, $PackageAssetsDir | Out-Null

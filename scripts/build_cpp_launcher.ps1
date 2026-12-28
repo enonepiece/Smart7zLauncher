@@ -1,6 +1,7 @@
 param(
     [switch]$SkipCoreBuild,
-    [string]$OutputExeName = "Smart7zLauncherCpp.exe"
+    [switch]$SkipCopyToDist,
+    [string]$OutputExeName = "Smart7zLauncher.exe"
 )
 
 $ErrorActionPreference = "Stop"
@@ -9,6 +10,8 @@ $Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $CoreBuild = Join-Path $Root "src\CoreCpp\build"
 $SrcDir = Join-Path $Root "src\LauncherCpp"
 $BuildDir = Join-Path $SrcDir "build"
+$DistDir = Join-Path $Root "dist"
+$DistExe = Join-Path $DistDir $OutputExeName
 
 if (-not $SkipCoreBuild -or -not (Test-Path (Join-Path $CoreBuild "smart7z_core.lib"))) {
     & (Join-Path $PSScriptRoot "build_cpp_core.ps1") -SkipTests
@@ -75,5 +78,12 @@ if ($rc -ne 0) {
     throw "Smart7zLauncherCpp build failed with exit code $rc"
 }
 
-$exeInfo = Get-Item (Join-Path $BuildDir $OutputExeName)
+$outExe = Join-Path $BuildDir $OutputExeName
+$exeInfo = Get-Item $outExe
 Write-Host ("  Built: {0} ({1:N0} bytes / {2:F1} KB)" -f $exeInfo.FullName, $exeInfo.Length, ($exeInfo.Length / 1KB)) -ForegroundColor Green
+
+if (-not $SkipCopyToDist) {
+    New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
+    Copy-Item -Path $outExe -Destination $DistExe -Force
+    Write-Host "  Copied to: $DistExe" -ForegroundColor Green
+}

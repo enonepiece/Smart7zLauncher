@@ -6,7 +6,7 @@ for %%I in ("%ROOT%") do set "ROOT=%%~fI"
 set "DIST=%ROOT%\dist"
 
 echo ========================================================
-echo   Smart7zLauncher Build Script
+echo   Smart7zLauncher Pure C++20 Build Script
 echo ========================================================
 echo Root: %ROOT%
 echo Dist: %DIST%
@@ -14,23 +14,26 @@ echo.
 
 if not exist "%DIST%" mkdir "%DIST%"
 
-echo [1/2] Building Smart7zLauncher.exe (.NET Framework 4.8)...
-dotnet build "%ROOT%\src\Launcher\Smart7zLauncher.csproj" -c Release -o "%ROOT%\src\Launcher\bin\Release\net48"
+echo [1/3] Building smart7z_core.lib (C++20 static /MT)...
+powershell -ExecutionPolicy Bypass -File "%ROOT%\scripts\build_cpp_core.ps1" -SkipTests
 if errorlevel 1 (
-    echo [ERROR] Failed to build Smart7zLauncher.exe
-    exit /b 1
-)
-copy /y "%ROOT%\src\Launcher\bin\Release\net48\Smart7zLauncher.exe" "%DIST%\Smart7zLauncher.exe" >nul
-if errorlevel 1 (
-    echo [ERROR] Failed to copy Smart7zLauncher.exe to dist
+    echo [ERROR] Failed to build smart7z_core.lib
     exit /b 1
 )
 
 echo.
-echo [2/2] Building Smart7zShellExt.dll (Pure C++20 native win-x64, static /MT)...
+echo [2/3] Building Smart7zLauncher.exe (Pure C++20 Win32 win-x64, static /MT)...
+powershell -ExecutionPolicy Bypass -File "%ROOT%\scripts\build_cpp_launcher.ps1" -SkipCoreBuild
+if errorlevel 1 (
+    echo [ERROR] Failed to build Smart7zLauncher.exe
+    exit /b 1
+)
+
+echo.
+echo [3/3] Building Smart7zShellExt.dll (Pure C++20 COM win-x64, static /MT)...
 powershell -ExecutionPolicy Bypass -File "%ROOT%\scripts\build_cpp_shellext.ps1"
 if errorlevel 1 (
-    echo [ERROR] Failed to build C++ Smart7zShellExt.dll
+    echo [ERROR] Failed to build Smart7zShellExt.dll
     exit /b 1
 )
 

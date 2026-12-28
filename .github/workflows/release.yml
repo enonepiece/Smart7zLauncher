@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (without leading v, e.g. 1.0.0)'
+        description: 'Release version (without leading v, e.g. 2.0.0)'
         required: true
-        default: '1.0.0'
+        default: '2.0.0'
 
 permissions:
   contents: write
@@ -21,11 +21,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Setup .NET 8 SDK
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '8.0.x'
 
       - name: Determine version
         id: ver
@@ -39,7 +34,12 @@ jobs:
           echo "version=$v" >> $env:GITHUB_OUTPUT
           echo "Building version: $v"
 
-      - name: Build and package x64 release
+      - name: Run C++20 core unit tests
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts/build_cpp_core.ps1
+
+      - name: Build and package pure C++20 x64 release
         shell: pwsh
         run: |
           powershell -ExecutionPolicy Bypass -File scripts/package_release.ps1 -Version "${{ steps.ver.outputs.version }}"
