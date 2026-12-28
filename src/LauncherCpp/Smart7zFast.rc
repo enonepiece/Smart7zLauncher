@@ -1,0 +1,4 @@
+#include <windows.h>
+
+101 ICON "..\\Launcher\\Assets\\Smart7zLauncher.ico"
+1 RT_MANIFEST "..\\Launcher\\app.manifest"
