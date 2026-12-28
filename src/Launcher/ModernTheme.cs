@@ -69,6 +69,24 @@ namespace Smart7zLauncher
         private const int MDT_EFFECTIVE_DPI = 0;
 
         private static float _cachedSystemDpiScale;
+        private static Icon _cachedAppIcon;
+
+        public static Icon GetAppIcon()
+        {
+            if (_cachedAppIcon != null)
+                return _cachedAppIcon;
+
+            try
+            {
+                _cachedAppIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? CreateAppIcon();
+            }
+            catch
+            {
+                _cachedAppIcon = CreateAppIcon();
+            }
+
+            return _cachedAppIcon;
+        }
 
         public static float SystemDpiScale
         {

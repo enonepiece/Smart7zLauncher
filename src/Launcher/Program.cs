@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime;
 using System.Windows.Forms;
 
 namespace Smart7zLauncher
@@ -10,6 +11,20 @@ namespace Smart7zLauncher
         [STAThread]
         private static int Main(string[] args)
         {
+            // Enable .NET 4.8 Multi-Core JIT background compilation for faster cold startup
+            try
+            {
+                string profileDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "Smart7zLauncher");
+                Directory.CreateDirectory(profileDir);
+                ProfileOptimization.SetProfileRoot(profileDir);
+                ProfileOptimization.StartProfile("Startup.profile");
+            }
+            catch
+            {
+            }
+
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             ModernTheme.ApplyThemeMode(UiSettings.Load().ThemeMode);

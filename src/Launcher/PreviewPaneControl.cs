@@ -111,7 +111,8 @@ namespace Smart7zLauncher
 
                 _footerPanel.MinimumSize = new Size(0, S(26));
                 _footerPanel.Padding = ModernTheme.ScalePadding(10, 4, 10, 4, _dpiScale);
-                _lblImageMeta.Height = Math.Max(S(24), _lblImageMeta.Font.Height + S(8));
+                if (_lblImageMeta != null)
+                    _lblImageMeta.Height = Math.Max(S(24), _lblImageMeta.Font.Height + S(8));
                 _lblBanner.MaximumSize = new Size(0, S(96));
                 _lblBanner.Padding = ModernTheme.ScalePadding(8, 5, 8, 5, _dpiScale);
                 _contentPanel.Padding = ModernTheme.ScalePadding(6, _dpiScale);
@@ -199,7 +200,7 @@ namespace Smart7zLauncher
             _btnCopyText.FlatAppearance.MouseOverBackColor = ModernTheme.AccentSoft;
             _btnCopyText.Click += (s, e) =>
             {
-                if (!string.IsNullOrEmpty(_textBox.Text))
+                if (_textBox != null && !string.IsNullOrEmpty(_textBox.Text))
                 {
                     try
                     {
@@ -286,46 +287,8 @@ namespace Smart7zLauncher
                 Visible = false
             };
 
-            // Image preview container
-            _imageContainer = new Panel
-            {
-                Dock = DockStyle.Fill,
-                BackColor = ModernTheme.Surface,
-                Visible = false,
-                Padding = ModernTheme.ScalePadding(6, _dpiScale)
-            };
-            _pictureBox = new PictureBox
-            {
-                Dock = DockStyle.Fill,
-                SizeMode = PictureBoxSizeMode.Zoom,
-                BackColor = ModernTheme.Surface
-            };
-            _lblImageMeta = new Label
-            {
-                Dock = DockStyle.Bottom,
-                Height = S(24),
-                Font = ModernTheme.CreateScaledFont(8.25f, _dpiScale),
-                ForeColor = ModernTheme.TextSecondary,
-                TextAlign = ContentAlignment.MiddleCenter,
-                BackColor = ModernTheme.SurfaceAlt
-            };
-            _imageContainer.Controls.Add(_pictureBox);
-            _imageContainer.Controls.Add(_lblImageMeta);
-
-            // Text / Hex preview
-            _textBox = new RichTextBox
-            {
-                Dock = DockStyle.Fill,
-                ReadOnly = true,
-                BorderStyle = BorderStyle.None,
-                BackColor = ModernTheme.Surface,
-                ForeColor = ModernTheme.TextPrimary,
-                Font = ModernTheme.CreateScaledFont(9f, _dpiScale, FontStyle.Regular, "Consolas"),
-                WordWrap = true,
-                ScrollBars = RichTextBoxScrollBars.Both,
-                DetectUrls = false,
-                Visible = false
-            };
+            // _imageContainer and _textBox (RichTextBox / Msftedit.dll) are lazy-created on first use
+            // to eliminate ~90ms of cold-start native DLL loading when opening the viewer.
 
             // Scrollable, DPI-safe Info / Folder / Lock / Large-file card
             _cardScrollHost = new Panel
@@ -392,8 +355,6 @@ namespace Smart7zLauncher
             _cardScrollHost.Controls.Add(_cardLayout);
             _cardScrollHost.Resize += (s, e) => UpdateCardTextWrapWidth();
 
-            _contentPanel.Controls.Add(_textBox);
-            _contentPanel.Controls.Add(_imageContainer);
             _contentPanel.Controls.Add(_cardScrollHost);
             _contentPanel.Controls.Add(_lblBanner);
 
@@ -409,6 +370,68 @@ namespace Smart7zLauncher
             _lblCardDetails.MaximumSize = new Size(maxW, 0);
         }
 
+        private void EnsureImageContainerCreated()
+        {
+            if (_imageContainer != null)
+                return;
+
+            _imageContainer = new Panel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = ModernTheme.Surface,
+                Visible = false,
+                Padding = ModernTheme.ScalePadding(6, _dpiScale)
+            };
+            _pictureBox = new PictureBox
+            {
+                Dock = DockStyle.Fill,
+                SizeMode = PictureBoxSizeMode.Zoom,
+                BackColor = ModernTheme.Surface
+            };
+            var metaFont = ModernTheme.CreateScaledFont(8.25f, _dpiScale);
+            _lblImageMeta = new Label
+            {
+                Dock = DockStyle.Bottom,
+                Height = Math.Max(S(24), metaFont.Height + S(8)),
+                Font = metaFont,
+                ForeColor = ModernTheme.TextSecondary,
+                TextAlign = ContentAlignment.MiddleCenter,
+                BackColor = ModernTheme.SurfaceAlt
+            };
+            _imageContainer.Controls.Add(_pictureBox);
+            _imageContainer.Controls.Add(_lblImageMeta);
+            _contentPanel.Controls.Add(_imageContainer);
+            _contentPanel.Controls.SetChildIndex(_imageContainer, 0);
+        }
+
+        private void EnsureTextBoxCreated()
+        {
+            if (_textBox != null)
+                return;
+
+            _textBox = new RichTextBox
+            {
+                Dock = DockStyle.Fill,
+                ReadOnly = true,
+                BorderStyle = BorderStyle.None,
+                BackColor = ModernTheme.Surface,
+                ForeColor = ModernTheme.TextPrimary,
+                Font = ModernTheme.CreateScaledFont(9f, _dpiScale, FontStyle.Regular, "Consolas"),
+                WordWrap = true,
+                ScrollBars = RichTextBoxScrollBars.Both,
+                DetectUrls = false,
+                Visible = false
+            };
+            _contentPanel.Controls.Add(_textBox);
+            _contentPanel.Controls.SetChildIndex(_textBox, 0);
+        }
+
+        private void HideRichPreviews()
+        {
+            if (_imageContainer != null) _imageContainer.Visible = false;
+            if (_textBox != null) _textBox.Visible = false;
+        }
+
         public void ShowEmpty(string message)
         {
             CurrentMode = "empty";
@@ -417,8 +440,7 @@ namespace Smart7zLauncher
             SetHeader("預覽", "file", false);
             _lblFooter.Text = string.Empty;
             _lblBanner.Visible = false;
-            _imageContainer.Visible = false;
-            _textBox.Visible = false;
+            HideRichPreviews();
             _cardScrollHost.Visible = true;
             _lblCardTitle.Text = "即時預覽";
             _lblCardDetails.Text = message ?? "選取檔案以即時預覽內容";
@@ -444,8 +466,7 @@ namespace Smart7zLauncher
             long totalPacked = descendants.Where(e => !e.IsDirectory).Sum(e => e.PackedSize);
 
             _lblBanner.Visible = false;
-            _imageContainer.Visible = false;
-            _textBox.Visible = false;
+            HideRichPreviews();
             _cardScrollHost.Visible = true;
             _lblCardTitle.Text = folder.Name;
             _lblCardDetails.Text =
@@ -489,8 +510,7 @@ namespace Smart7zLauncher
                 ClearImage();
                 SetHeader(entry.Name, entry, true);
                 _lblBanner.Visible = false;
-                _imageContainer.Visible = false;
-                _textBox.Visible = false;
+                HideRichPreviews();
                 _cardScrollHost.Visible = true;
                 _lblCardTitle.Text = "檔案已加密";
                 _lblCardDetails.Text = $"大小：{SevenZipService.FormatBytes(entry.Size)}\n\n此檔案受密碼保護，請輸入密碼以預覽或開啟。";
@@ -523,8 +543,7 @@ namespace Smart7zLauncher
             SetHeader(entry.Name, entry, true);
             _lblFooter.Text = "正在載入預覽...";
             _lblBanner.Visible = false;
-            _imageContainer.Visible = false;
-            _textBox.Visible = false;
+            HideRichPreviews();
             _cardScrollHost.Visible = true;
             _lblCardTitle.Text = "載入中...";
             _lblCardDetails.Text = entry.Name;
@@ -609,11 +628,12 @@ namespace Smart7zLauncher
             }
 
             ClearImage();
+            EnsureImageContainerCreated();
             _currentImage = bmp;
             _pictureBox.Image = _currentImage;
             _lblImageMeta.Text = $"{bmp.Width} × {bmp.Height} px  •  {SevenZipService.FormatBytes(entry.Size)}";
             _cardScrollHost.Visible = false;
-            _textBox.Visible = false;
+            if (_textBox != null) _textBox.Visible = false;
             _lblBanner.Visible = false;
             _imageContainer.Visible = true;
             _lblFooter.Text = BuildFooter(entry);
@@ -671,6 +691,7 @@ namespace Smart7zLauncher
 
             if (treatAsText)
             {
+                EnsureTextBoxCreated();
                 string encodingLabel;
                 string text = DecodeTextSmart(buffer, mcpArg, out encodingLabel);
                 _textBox.WordWrap = true;
@@ -689,7 +710,7 @@ namespace Smart7zLauncher
                 }
 
                 _cardScrollHost.Visible = false;
-                _imageContainer.Visible = false;
+                if (_imageContainer != null) _imageContainer.Visible = false;
                 _textBox.Visible = true;
                 _lblFooter.Text = $"{BuildFooter(entry)}  •  {encodingLabel}";
                 CurrentMode = "text";
@@ -697,6 +718,7 @@ namespace Smart7zLauncher
             }
             else
             {
+                EnsureTextBoxCreated();
                 string ratio = entry.Size > 0 ? $"{((double)entry.PackedSize / entry.Size * 100.0):0.#}%" : "-";
                 var sb = new StringBuilder();
                 sb.AppendLine($"檔案：{entry.Name}");
@@ -715,7 +737,7 @@ namespace Smart7zLauncher
                 _lblBanner.Text = "二進位檔案：顯示摘要與前 2 KB 十六進位內容。";
                 _lblBanner.Visible = true;
                 _cardScrollHost.Visible = false;
-                _imageContainer.Visible = false;
+                if (_imageContainer != null) _imageContainer.Visible = false;
                 _textBox.Visible = true;
                 _lblFooter.Text = BuildFooter(entry);
                 CurrentMode = "binary";
@@ -729,8 +751,7 @@ namespace Smart7zLauncher
             ClearImage();
             SetHeader(entry.Name, entry, true);
             _lblBanner.Visible = false;
-            _imageContainer.Visible = false;
-            _textBox.Visible = false;
+            HideRichPreviews();
             _cardScrollHost.Visible = true;
             _lblCardTitle.Text = "檔案較大";
             _lblCardDetails.Text = $"{reason}\n原始大小：{SevenZipService.FormatBytes(entry.Size)}";

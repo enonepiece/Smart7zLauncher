@@ -202,7 +202,14 @@ namespace Smart7zLauncher
                 _preloadArchivePath = fullInit;
                 _preloadTask = Task.Run(() =>
                 {
-                    string mcp = _sevenZip.SupportsMcp ? ZipEncodingDetector.DetectMcpArgument(fullInit) : null;
+                    string mcp;
+                    ArchiveListResult fastRes;
+                    if (ZipEncodingDetector.TryFastListZipEntries(fullInit, autoDetectEncoding: true, forcedMcpArg: null, out mcp, out fastRes))
+                    {
+                        return Tuple.Create(mcp, fastRes);
+                    }
+
+                    mcp = _sevenZip.SupportsMcp ? ZipEncodingDetector.DetectMcpArgument(fullInit) : null;
                     ArchiveListResult listRes = SevenZipService.ListArchiveEntries(_sevenZip, fullInit, mcp, null);
                     return Tuple.Create(mcp, listRes);
                 });
@@ -220,7 +227,6 @@ namespace Smart7zLauncher
             InitializeImageList();
             InitializeComponents();
             ResumeLayout(false);
-            ApplyExplorerTheme();
 
             DpiChanged += OnFormDpiChanged;
 
@@ -432,14 +438,7 @@ namespace Smart7zLauncher
         {
             Text = "Smart7zLauncher";
             AutoScaleMode = AutoScaleMode.Dpi;
-            try
-            {
-                Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? ModernTheme.CreateAppIcon();
-            }
-            catch
-            {
-                Icon = ModernTheme.CreateAppIcon();
-            }
+            Icon = ModernTheme.GetAppIcon();
 
             Size = new Size(S(_uiSettings.WindowWidth), S(_uiSettings.WindowHeight));
             if (_uiSettings.WindowMaximized)
@@ -803,6 +802,7 @@ namespace Smart7zLauncher
                 BackColor = ModernTheme.SidebarBg,
                 ForeColor = ModernTheme.TextPrimary
             };
+            _treeView.HandleCreated += (s, e) => ModernTheme.ApplyControlExplorerTheme(_treeView.Handle);
             _treeView.AfterSelect += OnTreeAfterSelect;
             _treeView.ItemDrag += OnTreeViewItemDrag;
 
@@ -825,11 +825,11 @@ namespace Smart7zLauncher
                 AllowDrop = true,
                 BorderStyle = BorderStyle.None,
                 SmallImageList = _imageList,
-                ListViewItemSorter = _sorter,
                 BackColor = ModernTheme.Surface,
                 ForeColor = ModernTheme.TextPrimary
             };
             EnableDoubleBuffering(_listView);
+            _listView.HandleCreated += (s, e) => ModernTheme.ApplyControlExplorerTheme(_listView.Handle);
             _listView.DragEnter += OnArchiveDragEnter;
             _listView.DragDrop += OnArchiveDragDrop;
             _listView.ItemDrag += OnListViewItemDrag;
@@ -1169,7 +1169,14 @@ namespace Smart7zLauncher
                 {
                     var fetched = await Task.Run(() =>
                     {
-                        string resolvedMcp = selectedOption.IsAuto
+                        string resolvedMcp;
+                        ArchiveListResult fastRes;
+                        if (ZipEncodingDetector.TryFastListZipEntries(pathCopy, selectedOption.IsAuto, selectedOption.McpArg, out resolvedMcp, out fastRes))
+                        {
+                            return Tuple.Create(resolvedMcp, fastRes);
+                        }
+
+                        resolvedMcp = selectedOption.IsAuto
                             ? (_sevenZip.SupportsMcp ? ZipEncodingDetector.DetectMcpArgument(pathCopy) : null)
                             : selectedOption.McpArg;
                         var listRes = SevenZipService.ListArchiveEntries(_sevenZip, pathCopy, resolvedMcp, pwdCopy);
@@ -1499,7 +1506,7 @@ namespace Smart7zLauncher
                 _sorter.Order = SortOrder.Ascending;
             }
 
-            _listView.Sort();
+            PopulateListView();
         }
 
         private async Task ActivateSelectedItemAsync()
