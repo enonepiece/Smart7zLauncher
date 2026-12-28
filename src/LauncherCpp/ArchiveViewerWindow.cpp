@@ -17,15 +17,19 @@
 #include <commdlg.h>
 #include <ole2.h>
 #include <shellapi.h>
+#include <shldisp.h>
 #include <shlobj.h>
 #include <shlwapi.h>
 #include <uxtheme.h>
 #include <algorithm>
 #include <atomic>
+#include <cstddef>
 #include <cstring>
 #include <filesystem>
+#include <mutex>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 
 #pragma comment(lib, "uxtheme.lib")
 #pragma comment(lib, "comdlg32.lib")
@@ -219,14 +223,63 @@ namespace smart7z::ui
             return tempFile;
         }
 
-        // ==================== OLE Drag-Out (CF_HDROP) ====================
+        // ==================== Zero-Lag Async Virtual File Drag-Out ====================
         std::atomic<uint64_t> g_dragTempSeq{ 0 };
 
-        class FileDropDataObject final : public IDataObject
+        std::wstring MakeDragTempDir()
+        {
+            wchar_t tempDir[MAX_PATH]{};
+            GetTempPathW(MAX_PATH, tempDir);
+            const uint64_t seq = g_dragTempSeq.fetch_add(1, std::memory_order_relaxed);
+            return std::wstring(tempDir) + L"Smart7zDragOut_" + std::to_wstring(GetTickCount64()) + L"_" + std::to_wstring(seq);
+        }
+
+        std::wstring ToBackslashes(std::wstring s)
+        {
+            for (wchar_t& ch : s)
+                if (ch == L'/') ch = L'\\';
+            while (!s.empty() && s.front() == L'\\') s.erase(s.begin());
+            while (!s.empty() && s.back() == L'\\') s.pop_back();
+            return s;
+        }
+
+        struct VirtualDragItem
+        {
+            std::wstring relativeDropPath;
+            std::wstring archiveEntryPath;
+            bool isDirectory = false;
+            int64_t size = 0;
+        };
+
+        struct VirtualDragSpec
+        {
+            SevenZipInfo info;
+            std::wstring archivePath;
+            std::wstring mcpArg;
+            std::wstring password;
+            bool extractAll = false;
+            std::wstring extractAllSubdir;
+            std::vector<std::wstring> extractEntryPaths;
+            std::vector<VirtualDragItem> items;
+        };
+
+        CLIPFORMAT GetCfFileDescriptorW()
+        {
+            static const CLIPFORMAT cf = static_cast<CLIPFORMAT>(RegisterClipboardFormatW(CFSTR_FILEDESCRIPTORW));
+            return cf;
+        }
+
+        CLIPFORMAT GetCfFileContents()
+        {
+            static const CLIPFORMAT cf = static_cast<CLIPFORMAT>(RegisterClipboardFormatW(CFSTR_FILECONTENTS));
+            return cf;
+        }
+
+        class VirtualFileDataObject final : public IDataObject, public IDataObjectAsyncCapability
         {
         public:
-            explicit FileDropDataObject(std::vector<std::wstring> paths)
-                : m_paths(std::move(paths))
+            explicit VirtualFileDataObject(VirtualDragSpec spec)
+                : m_spec(std::move(spec))
             {
             }
 
@@ -238,6 +291,12 @@ namespace smart7z::ui
                 if (riid == IID_IUnknown || riid == IID_IDataObject)
                 {
                     *ppv = static_cast<IDataObject*>(this);
+                    AddRef();
+                    return S_OK;
+                }
+                if (riid == IID_IDataObjectAsyncCapability)
+                {
+                    *ppv = static_cast<IDataObjectAsyncCapability*>(this);
                     AddRef();
                     return S_OK;
                 }
@@ -256,45 +315,125 @@ namespace smart7z::ui
                 return next;
             }
 
+            // IDataObjectAsyncCapability
+            HRESULT __stdcall SetAsyncMode(BOOL fDoOpAsync) override
+            {
+                m_asyncMode = (fDoOpAsync != FALSE);
+                return S_OK;
+            }
+
+            HRESULT __stdcall GetAsyncMode(BOOL* pfIsOpAsync) override
+            {
+                if (!pfIsOpAsync) return E_INVALIDARG;
+                *pfIsOpAsync = m_asyncMode ? TRUE : FALSE;
+                return S_OK;
+            }
+
+            HRESULT __stdcall StartOperation(IBindCtx* pbcReserved) override
+            {
+                UNREFERENCED_PARAMETER(pbcReserved);
+                m_inOperation.store(true, std::memory_order_release);
+                return S_OK;
+            }
+
+            HRESULT __stdcall InOperation(BOOL* pfInAsyncOp) override
+            {
+                if (!pfInAsyncOp) return E_INVALIDARG;
+                *pfInAsyncOp = m_inOperation.load(std::memory_order_acquire) ? TRUE : FALSE;
+                return S_OK;
+            }
+
+            HRESULT __stdcall EndOperation(HRESULT hResult, IBindCtx* pbcReserved, DWORD dwEffects) override
+            {
+                UNREFERENCED_PARAMETER(hResult);
+                UNREFERENCED_PARAMETER(pbcReserved);
+                UNREFERENCED_PARAMETER(dwEffects);
+                m_inOperation.store(false, std::memory_order_release);
+                CleanupTempDir();
+                return S_OK;
+            }
+
             // IDataObject
             HRESULT __stdcall GetData(FORMATETC* pfmt, STGMEDIUM* pmed) override
             {
                 if (!pfmt || !pmed) return E_INVALIDARG;
+                pmed->tymed = TYMED_NULL;
+                pmed->pUnkForRelease = nullptr;
+
                 const HRESULT qhr = QueryGetData(pfmt);
                 if (FAILED(qhr)) return qhr;
 
-                size_t totalChars = 1; // trailing double-null
-                for (const auto& p : m_paths)
-                    totalChars += p.size() + 1;
-
-                const size_t bytes = sizeof(DROPFILES) + totalChars * sizeof(wchar_t);
-                HGLOBAL hMem = GlobalAlloc(GHND | GMEM_SHARE, bytes);
-                if (!hMem) return E_OUTOFMEMORY;
-
-                BYTE* ptr = static_cast<BYTE*>(GlobalLock(hMem));
-                if (!ptr)
+                if (pfmt->cfFormat == GetCfFileDescriptorW())
                 {
-                    GlobalFree(hMem);
-                    return E_OUTOFMEMORY;
+                    const size_t count = m_spec.items.size();
+                    const size_t bytes = offsetof(FILEGROUPDESCRIPTORW, fgd) + (count > 0 ? count : 1) * sizeof(FILEDESCRIPTORW);
+                    HGLOBAL hMem = GlobalAlloc(GHND | GMEM_SHARE, bytes);
+                    if (!hMem) return E_OUTOFMEMORY;
+
+                    auto* fgd = static_cast<FILEGROUPDESCRIPTORW*>(GlobalLock(hMem));
+                    if (!fgd)
+                    {
+                        GlobalFree(hMem);
+                        return E_OUTOFMEMORY;
+                    }
+
+                    fgd->cItems = static_cast<UINT>(count);
+                    for (size_t i = 0; i < count; ++i)
+                    {
+                        const auto& item = m_spec.items[i];
+                        FILEDESCRIPTORW& fd = fgd->fgd[i];
+                        fd.dwFlags = FD_ATTRIBUTES | FD_PROGRESSUI | (item.isDirectory ? 0u : static_cast<DWORD>(FD_FILESIZE));
+                        fd.dwFileAttributes = item.isDirectory ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
+                        if (!item.isDirectory)
+                        {
+                            const uint64_t sz = item.size > 0 ? static_cast<uint64_t>(item.size) : 0ull;
+                            fd.nFileSizeLow = static_cast<DWORD>(sz & 0xFFFFFFFFull);
+                            fd.nFileSizeHigh = static_cast<DWORD>((sz >> 32) & 0xFFFFFFFFull);
+                        }
+                        wcsncpy_s(fd.cFileName, MAX_PATH, item.relativeDropPath.c_str(), _TRUNCATE);
+                    }
+
+                    GlobalUnlock(hMem);
+                    pmed->tymed = TYMED_HGLOBAL;
+                    pmed->hGlobal = hMem;
+                    pmed->pUnkForRelease = nullptr;
+                    return S_OK;
                 }
 
-                auto* df = reinterpret_cast<DROPFILES*>(ptr);
-                df->pFiles = sizeof(DROPFILES);
-                df->fWide = TRUE;
-
-                wchar_t* dst = reinterpret_cast<wchar_t*>(ptr + sizeof(DROPFILES));
-                for (const auto& p : m_paths)
+                if (pfmt->cfFormat == GetCfFileContents())
                 {
-                    std::memcpy(dst, p.c_str(), (p.size() + 1) * sizeof(wchar_t));
-                    dst += p.size() + 1;
-                }
-                *dst = L'\0';
+                    if (pfmt->lindex < 0 || static_cast<size_t>(pfmt->lindex) >= m_spec.items.size())
+                        return DV_E_LINDEX;
 
-                GlobalUnlock(hMem);
-                pmed->tymed = TYMED_HGLOBAL;
-                pmed->hGlobal = hMem;
-                pmed->pUnkForRelease = nullptr;
-                return S_OK;
+                    const auto& item = m_spec.items[static_cast<size_t>(pfmt->lindex)];
+                    if (item.isDirectory)
+                        return E_FAIL;
+
+                    if (!EnsureExtracted())
+                        return E_FAIL;
+
+                    const std::wstring extractedPath = m_spec.extractAll
+                        ? (m_tempDir + L"\\" + item.relativeDropPath)
+                        : (m_tempDir + L"\\" + item.archiveEntryPath);
+
+                    IStream* pStream = nullptr;
+                    const HRESULT hr = SHCreateStreamOnFileEx(
+                        extractedPath.c_str(),
+                        STGM_READ | STGM_SHARE_DENY_WRITE,
+                        FILE_ATTRIBUTE_NORMAL,
+                        FALSE,
+                        nullptr,
+                        &pStream);
+                    if (FAILED(hr) || !pStream)
+                        return FAILED(hr) ? hr : E_FAIL;
+
+                    pmed->tymed = TYMED_ISTREAM;
+                    pmed->pstm = pStream;
+                    pmed->pUnkForRelease = nullptr;
+                    return S_OK;
+                }
+
+                return DV_E_FORMATETC;
             }
 
             HRESULT __stdcall GetDataHere(FORMATETC* pfmt, STGMEDIUM* pmed) override
@@ -307,10 +446,21 @@ namespace smart7z::ui
             HRESULT __stdcall QueryGetData(FORMATETC* pfmt) override
             {
                 if (!pfmt) return E_INVALIDARG;
-                if (pfmt->cfFormat != CF_HDROP) return DV_E_FORMATETC;
                 if (pfmt->dwAspect != DVASPECT_CONTENT) return DV_E_DVASPECT;
-                if ((pfmt->tymed & TYMED_HGLOBAL) == 0) return DV_E_TYMED;
-                return S_OK;
+
+                if (pfmt->cfFormat == GetCfFileDescriptorW())
+                    return (pfmt->tymed & TYMED_HGLOBAL) ? S_OK : DV_E_TYMED;
+
+                if (pfmt->cfFormat == GetCfFileContents())
+                {
+                    if ((pfmt->tymed & TYMED_ISTREAM) == 0)
+                        return DV_E_TYMED;
+                    if (pfmt->lindex != -1 && (pfmt->lindex < 0 || static_cast<size_t>(pfmt->lindex) >= m_spec.items.size()))
+                        return DV_E_LINDEX;
+                    return S_OK;
+                }
+
+                return DV_E_FORMATETC;
             }
 
             HRESULT __stdcall GetCanonicalFormatEtc(FORMATETC* pformatectIn, FORMATETC* pformatetcOut) override
@@ -334,12 +484,19 @@ namespace smart7z::ui
                 if (!ppenumFormatEtc) return E_POINTER;
                 *ppenumFormatEtc = nullptr;
                 if (dwDirection != DATADIR_GET) return E_NOTIMPL;
-                FORMATETC fmt{};
-                fmt.cfFormat = CF_HDROP;
-                fmt.dwAspect = DVASPECT_CONTENT;
-                fmt.lindex = -1;
-                fmt.tymed = TYMED_HGLOBAL;
-                return SHCreateStdEnumFmtEtc(1, &fmt, ppenumFormatEtc);
+
+                FORMATETC fmts[2]{};
+                fmts[0].cfFormat = GetCfFileDescriptorW();
+                fmts[0].dwAspect = DVASPECT_CONTENT;
+                fmts[0].lindex = -1;
+                fmts[0].tymed = TYMED_HGLOBAL;
+
+                fmts[1].cfFormat = GetCfFileContents();
+                fmts[1].dwAspect = DVASPECT_CONTENT;
+                fmts[1].lindex = -1;
+                fmts[1].tymed = TYMED_ISTREAM;
+
+                return SHCreateStdEnumFmtEtc(2, fmts, ppenumFormatEtc);
             }
 
             HRESULT __stdcall DAdvise(FORMATETC* pformatetc, DWORD advf, IAdviseSink* pAdvSink, DWORD* pdwConnection) override
@@ -364,9 +521,83 @@ namespace smart7z::ui
             }
 
         private:
-            ~FileDropDataObject() = default;
+            ~VirtualFileDataObject()
+            {
+                CleanupTempDir();
+            }
+
+            void CleanupTempDir()
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                if (!m_tempDir.empty())
+                {
+                    std::error_code ec;
+                    fs::remove_all(m_tempDir, ec);
+                    m_tempDir.clear();
+                }
+            }
+
+            bool EnsureExtracted()
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                if (m_extractAttempted)
+                    return m_extractOk;
+
+                m_extractAttempted = true;
+                if (!FileExistsW(m_spec.archivePath))
+                    return false;
+
+                m_tempDir = MakeDragTempDir();
+                std::error_code ec;
+                const std::wstring workDir = GetParentDir(m_spec.archivePath);
+
+                if (m_spec.extractAll)
+                {
+                    const std::wstring targetDir = m_tempDir + L"\\" + m_spec.extractAllSubdir;
+                    fs::create_directories(targetDir, ec);
+
+                    std::wstring args = L"x -y -mmt=on -sccUTF-8 -aoa ";
+                    if (m_spec.info.SupportsMcp() && !m_spec.mcpArg.empty())
+                        args.append(m_spec.mcpArg).push_back(L' ');
+                    args.append(L"-p\"").append(SevenZipEngine::EscapePasswordForCmd(m_spec.password)).append(L"\" ");
+                    args.append(L"-o\"").append(TrimTrailingSlashes(targetDir)).append(L"\" ");
+                    args.append(L"-- \"").append(m_spec.archivePath).push_back(L'"');
+
+                    const auto res = SevenZipEngine::RunProcessCapture(m_spec.info.cliPath, args, workDir);
+                    m_extractOk = (res.exitCode == 0);
+                }
+                else
+                {
+                    if (m_spec.extractEntryPaths.empty())
+                        return false;
+                    fs::create_directories(m_tempDir, ec);
+
+                    const std::wstring listFile = WriteListFileUtf8(m_spec.extractEntryPaths);
+                    std::wstring args = L"x -y -mmt=on -sccUTF-8 -scsUTF-8 ";
+                    if (m_spec.info.SupportsMcp() && !m_spec.mcpArg.empty())
+                        args.append(m_spec.mcpArg).push_back(L' ');
+                    args.append(L"-p\"").append(SevenZipEngine::EscapePasswordForCmd(m_spec.password)).append(L"\" ");
+                    args.append(L"-i@\"").append(listFile).append(L"\" ");
+                    args.append(L"-o\"").append(TrimTrailingSlashes(m_tempDir)).append(L"\" ");
+                    args.append(L"-- \"").append(m_spec.archivePath).push_back(L'"');
+
+                    const auto res = SevenZipEngine::RunProcessCapture(m_spec.info.cliPath, args, workDir);
+                    DeleteFileW(listFile.c_str());
+                    m_extractOk = (res.exitCode == 0);
+                }
+
+                return m_extractOk;
+            }
+
             std::atomic<ULONG> m_ref{ 1 };
-            std::vector<std::wstring> m_paths;
+            std::atomic<bool> m_inOperation{ false };
+            bool m_asyncMode = true;
+            VirtualDragSpec m_spec;
+
+            std::mutex m_mutex;
+            std::wstring m_tempDir;
+            bool m_extractAttempted = false;
+            bool m_extractOk = false;
         };
 
         class FileDropSource final : public IDropSource
@@ -415,10 +646,10 @@ namespace smart7z::ui
             std::atomic<ULONG> m_ref{ 1 };
         };
 
-        void PerformOleFileDragOut(const std::vector<std::wstring>& dropPaths)
+        void PerformOleFileDragOut(VirtualDragSpec spec)
         {
-            if (dropPaths.empty()) return;
-            auto* dataObj = new FileDropDataObject(dropPaths);
+            if (spec.items.empty()) return;
+            auto* dataObj = new VirtualFileDataObject(std::move(spec));
             auto* dropSource = new FileDropSource();
             DWORD effect = DROPEFFECT_NONE;
             DoDragDrop(dataObj, dropSource, DROPEFFECT_COPY, &effect);
@@ -442,14 +673,6 @@ namespace smart7z::ui
             return s;
         }
 
-        std::wstring MakeDragTempDir()
-        {
-            wchar_t tempDir[MAX_PATH]{};
-            GetTempPathW(MAX_PATH, tempDir);
-            const uint64_t seq = g_dragTempSeq.fetch_add(1, std::memory_order_relaxed);
-            return std::wstring(tempDir) + L"Smart7zDragOut_" + std::to_wstring(GetTickCount64()) + L"_" + std::to_wstring(seq);
-        }
-
         class ArchiveViewerApp
         {
         public:
@@ -467,11 +690,6 @@ namespace smart7z::ui
                 std::error_code ec;
                 if (!m_previewTempRoot.empty())
                     fs::remove_all(m_previewTempRoot, ec);
-                for (const auto& dragDir : m_dragTempDirs)
-                {
-                    if (!dragDir.empty() && DirectoryExistsW(dragDir))
-                        fs::remove_all(dragDir, ec);
-                }
                 DeleteFonts();
             }
 
@@ -1253,68 +1471,34 @@ namespace smart7z::ui
                 StartLoadArchive(m_currentArchive, false);
             }
 
-            bool ExtractAllToTemp(const std::wstring& targetDir)
-            {
-                if (targetDir.empty() || !FileExistsW(m_currentArchive))
-                    return false;
-                std::error_code ec;
-                fs::create_directories(targetDir, ec);
-
-                std::wstring args = L"x -y -mmt=on -sccUTF-8 -aoa ";
-                if (m_info.SupportsMcp() && !m_activeMcpArg.empty())
-                    args.append(m_activeMcpArg).push_back(L' ');
-                args.append(L"-p\"").append(SevenZipEngine::EscapePasswordForCmd(m_currentPassword)).append(L"\" ");
-                args.append(L"-o\"").append(TrimTrailingSlashes(targetDir)).append(L"\" ");
-                args.append(L"-- \"").append(m_currentArchive).push_back(L'"');
-
-                const auto res = SevenZipEngine::RunProcessCapture(m_info.cliPath, args, GetParentDir(m_currentArchive));
-                return res.exitCode == 0;
-            }
-
-            bool ExtractEntriesToTemp(const std::vector<std::wstring>& entryPaths, const std::wstring& tempDir)
-            {
-                if (entryPaths.empty() || tempDir.empty() || !FileExistsW(m_currentArchive))
-                    return false;
-                std::error_code ec;
-                fs::create_directories(tempDir, ec);
-
-                const std::wstring listFile = WriteListFileUtf8(entryPaths);
-                std::wstring args = L"x -y -mmt=on -sccUTF-8 -scsUTF-8 ";
-                if (m_info.SupportsMcp() && !m_activeMcpArg.empty())
-                    args.append(m_activeMcpArg).push_back(L' ');
-                args.append(L"-p\"").append(SevenZipEngine::EscapePasswordForCmd(m_currentPassword)).append(L"\" ");
-                args.append(L"-i@\"").append(listFile).append(L"\" ");
-                args.append(L"-o\"").append(TrimTrailingSlashes(tempDir)).append(L"\" ");
-                args.append(L"-- \"").append(m_currentArchive).push_back(L'"');
-
-                const auto res = SevenZipEngine::RunProcessCapture(m_info.cliPath, args, GetParentDir(m_currentArchive));
-                DeleteFileW(listFile.c_str());
-                return res.exitCode == 0;
-            }
-
             void OnTreeViewBeginDrag(HTREEITEM hItem)
             {
                 if (m_currentArchive.empty() || m_isLoading || !hItem)
                     return;
 
                 auto it = m_treePaths.find(hItem);
-                const std::wstring folderTag = (it != m_treePaths.end()) ? it->second : std::wstring();
+                const std::wstring folderTag = ToBackslashes((it != m_treePaths.end()) ? it->second : std::wstring());
                 const bool isRootArchive = folderTag.empty();
                 const std::wstring folderPrefixLower = ToLowerAscii(folderTag) + L"\\";
 
                 bool hasEncrypted = false;
-                int64_t totalBytes = 0;
+                std::vector<const ArchiveEntry*> matchedDirs;
+                std::vector<const ArchiveEntry*> matchedFiles;
                 for (const auto& e : m_entries)
                 {
+                    const std::wstring entryBack = ToBackslashes(e.fullPath);
                     bool match = isRootArchive;
                     if (!match)
                     {
-                        const std::wstring fullLower = ToLowerAscii(e.fullPath);
-                        match = EqualsIgnoreCase(e.fullPath, folderTag) || (fullLower.rfind(folderPrefixLower, 0) == 0);
+                        const std::wstring fullLower = ToLowerAscii(entryBack);
+                        match = EqualsIgnoreCase(entryBack, folderTag) || (fullLower.rfind(folderPrefixLower, 0) == 0);
                     }
                     if (!match) continue;
                     if (e.isEncrypted) hasEncrypted = true;
-                    if (!e.isDirectory) totalBytes += e.size;
+                    if (e.isDirectory)
+                        matchedDirs.push_back(&e);
+                    else
+                        matchedFiles.push_back(&e);
                 }
 
                 if (hasEncrypted && m_currentPassword.empty())
@@ -1325,44 +1509,62 @@ namespace smart7z::ui
                     m_currentPassword = *pwd;
                 }
 
-                const std::wstring dragRoot = MakeDragTempDir();
-                m_dragTempDirs.push_back(dragRoot);
+                VirtualDragSpec spec;
+                spec.info = m_info;
+                spec.archivePath = m_currentArchive;
+                spec.mcpArg = m_activeMcpArg;
+                spec.password = m_currentPassword;
 
-                HCURSOR oldCur = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
-                UpdateStatusBar(totalBytes > 30LL * 1024 * 1024
-                    ? (L"正在解壓較大檔案 (" + FormatBytes(totalBytes) + L") 以供拖拉，請稍候...")
-                    : L"正在準備拖拉解壓縮...");
-                UpdateWindow(m_hwnd);
+                std::sort(matchedDirs.begin(), matchedDirs.end(), [](const ArchiveEntry* a, const ArchiveEntry* b) {
+                    return _wcsicmp(a->fullPath.c_str(), b->fullPath.c_str()) < 0;
+                });
 
-                std::wstring targetDropFolder;
-                bool ok = false;
                 if (isRootArchive)
                 {
                     // Wrap archive contents inside a folder named after the archive (e.g. test.zip -> test\)
                     const std::wstring baseName = SevenZipEngine::GetArchiveBaseName(m_currentArchive);
-                    targetDropFolder = dragRoot + L"\\" + baseName;
-                    ok = ExtractAllToTemp(targetDropFolder);
+                    spec.extractAll = true;
+                    spec.extractAllSubdir = baseName;
+
+                    spec.items.push_back({ baseName, L"", true, 0 });
+                    for (const auto* d : matchedDirs)
+                    {
+                        const std::wstring rel = ToBackslashes(d->fullPath);
+                        if (!rel.empty())
+                            spec.items.push_back({ baseName + L"\\" + rel, rel, true, 0 });
+                    }
+                    for (const auto* f : matchedFiles)
+                    {
+                        const std::wstring rel = ToBackslashes(f->fullPath);
+                        if (!rel.empty())
+                            spec.items.push_back({ baseName + L"\\" + rel, rel, false, f->size });
+                    }
                 }
                 else
                 {
-                    targetDropFolder = dragRoot + L"\\" + folderTag;
-                    ok = ExtractEntriesToTemp({ folderTag }, dragRoot);
+                    const std::wstring baseFolder = GetFileName(folderTag);
+                    spec.extractAll = false;
+                    spec.extractEntryPaths = { folderTag };
+
+                    spec.items.push_back({ baseFolder, folderTag, true, 0 });
+                    for (const auto* d : matchedDirs)
+                    {
+                        const std::wstring entryBack = ToBackslashes(d->fullPath);
+                        if (entryBack.size() > folderTag.size() + 1)
+                            spec.items.push_back({ baseFolder + L"\\" + entryBack.substr(folderTag.size() + 1), entryBack, true, 0 });
+                    }
+                    for (const auto* f : matchedFiles)
+                    {
+                        const std::wstring entryBack = ToBackslashes(f->fullPath);
+                        if (entryBack.size() > folderTag.size() + 1)
+                            spec.items.push_back({ baseFolder + L"\\" + entryBack.substr(folderTag.size() + 1), entryBack, false, f->size });
+                    }
                 }
 
-                SetCursor(oldCur);
-                UpdateStatusBar();
-
-                if (!ok)
-                {
-                    if (hasEncrypted) m_currentPassword.clear();
-                    MessageBoxW(m_hwnd, L"拖拉解壓縮失敗（可能密碼錯誤或壓縮檔損毀）。", L"Smart7zLauncher", MB_OK | MB_ICONWARNING);
-                    return;
-                }
-
-                if (DirectoryExistsW(targetDropFolder))
+                if (!spec.items.empty())
                 {
                     m_isDraggingOut = true;
-                    PerformOleFileDragOut({ targetDropFolder });
+                    PerformOleFileDragOut(std::move(spec));
                     m_isDraggingOut = false;
                 }
             }
@@ -1377,28 +1579,49 @@ namespace smart7z::ui
                     return;
 
                 bool hasEncrypted = false;
-                int64_t totalBytes = 0;
-                std::vector<std::wstring> entryPaths;
-                entryPaths.reserve(sel.size());
+                VirtualDragSpec spec;
+                spec.info = m_info;
+                spec.archivePath = m_currentArchive;
+                spec.mcpArg = m_activeMcpArg;
+                spec.extractAll = false;
+
+                std::vector<VirtualDragItem> dirs;
+                std::vector<VirtualDragItem> files;
+                std::unordered_set<std::wstring> seenRel;
+
+                auto pushUnique = [&](std::vector<VirtualDragItem>& vec, VirtualDragItem item) {
+                    const std::wstring key = ToLowerAscii(item.relativeDropPath);
+                    if (seenRel.insert(key).second)
+                        vec.push_back(std::move(item));
+                };
 
                 for (size_t idx : sel)
                 {
                     const auto& e = m_entries[idx];
-                    entryPaths.push_back(e.fullPath);
+                    const std::wstring entryBack = ToBackslashes(e.fullPath);
+                    spec.extractEntryPaths.push_back(entryBack);
                     if (e.isEncrypted) hasEncrypted = true;
+
                     if (!e.isDirectory)
                     {
-                        totalBytes += e.size;
+                        pushUnique(files, { e.name, entryBack, false, e.size });
                     }
                     else
                     {
-                        const std::wstring prefix = ToLowerAscii(e.fullPath) + L"\\";
+                        pushUnique(dirs, { e.name, entryBack, true, 0 });
+                        const std::wstring prefix = ToLowerAscii(entryBack) + L"\\";
                         for (const auto& child : m_entries)
                         {
-                            if (ToLowerAscii(child.fullPath).rfind(prefix, 0) == 0)
+                            const std::wstring childBack = ToBackslashes(child.fullPath);
+                            if (childBack.size() > entryBack.size() + 1 &&
+                                ToLowerAscii(childBack).rfind(prefix, 0) == 0)
                             {
                                 if (child.isEncrypted) hasEncrypted = true;
-                                if (!child.isDirectory) totalBytes += child.size;
+                                const std::wstring rel = e.name + L"\\" + childBack.substr(entryBack.size() + 1);
+                                if (child.isDirectory)
+                                    pushUnique(dirs, { rel, childBack, true, 0 });
+                                else
+                                    pushUnique(files, { rel, childBack, false, child.size });
                             }
                         }
                     }
@@ -1412,40 +1635,19 @@ namespace smart7z::ui
                     m_currentPassword = *pwd;
                 }
 
-                const std::wstring dragDir = MakeDragTempDir();
-                m_dragTempDirs.push_back(dragDir);
+                spec.password = m_currentPassword;
+                std::sort(dirs.begin(), dirs.end(), [](const VirtualDragItem& a, const VirtualDragItem& b) {
+                    return _wcsicmp(a.relativeDropPath.c_str(), b.relativeDropPath.c_str()) < 0;
+                });
 
-                HCURSOR oldCur = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
-                UpdateStatusBar(totalBytes > 30LL * 1024 * 1024
-                    ? (L"正在解壓較大檔案 (" + FormatBytes(totalBytes) + L") 以供拖拉，請稍候...")
-                    : L"正在準備拖拉解壓縮...");
-                UpdateWindow(m_hwnd);
+                spec.items.reserve(dirs.size() + files.size());
+                for (auto& d : dirs) spec.items.push_back(std::move(d));
+                for (auto& f : files) spec.items.push_back(std::move(f));
 
-                const bool ok = ExtractEntriesToTemp(entryPaths, dragDir);
-
-                SetCursor(oldCur);
-                UpdateStatusBar();
-
-                if (!ok)
-                {
-                    if (hasEncrypted) m_currentPassword.clear();
-                    MessageBoxW(m_hwnd, L"拖拉解壓縮失敗（可能密碼錯誤或壓縮檔損毀）。", L"Smart7zLauncher", MB_OK | MB_ICONWARNING);
-                    return;
-                }
-
-                std::vector<std::wstring> dropPaths;
-                dropPaths.reserve(sel.size());
-                for (size_t idx : sel)
-                {
-                    const std::wstring full = dragDir + L"\\" + m_entries[idx].fullPath;
-                    if (FileExistsW(full) || DirectoryExistsW(full))
-                        dropPaths.push_back(full);
-                }
-
-                if (!dropPaths.empty())
+                if (!spec.items.empty())
                 {
                     m_isDraggingOut = true;
-                    PerformOleFileDragOut(dropPaths);
+                    PerformOleFileDragOut(std::move(spec));
                     m_isDraggingOut = false;
                 }
             }
@@ -2157,7 +2359,6 @@ namespace smart7z::ui
             bool m_suppressTree = false;
             bool m_isLoading = false;
             bool m_isDraggingOut = false;
-            std::vector<std::wstring> m_dragTempDirs;
             int m_selectedEncodingIdx = 0;
             int m_sortCol = 0;
             bool m_sortAsc = true;
