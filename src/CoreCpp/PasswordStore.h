@@ -14,7 +14,8 @@ namespace smart7z
         static std::wstring TryFindWorkingPassword(
             const SevenZipInfo& info,
             const std::wstring& archivePath,
-            const std::wstring& mcpArg);
+            const std::wstring& mcpArg,
+            const std::wstring& sampleEntryPath = L"");
 
         // Exposed for unit testing DPAPI round-trip without touching HKCU
         static std::wstring EncryptToBase64(const std::wstring& plainText);

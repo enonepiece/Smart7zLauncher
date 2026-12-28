@@ -238,10 +238,21 @@ namespace smart7z::ui
                     errBuf.append(chunk, rd);
             });
 
+            std::string stdoutErrBuf;
             std::string lineBuf;
             char chunk[4096];
             DWORD rd = 0;
             DWORD lastPostTick = 0;
+            auto isErrLine = [](const std::string& line) -> bool {
+                std::string low = line;
+                for (char& ch : low)
+                    if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+                return low.find("error:") != std::string::npos ||
+                       low.find("wrong password") != std::string::npos ||
+                       low.find("cannot open encrypted") != std::string::npos ||
+                       low.find("can not open encrypted") != std::string::npos ||
+                       low.find("data error in encrypted") != std::string::npos;
+            };
             while (ReadFile(hOutRead, chunk, sizeof(chunk), &rd, nullptr) && rd > 0)
             {
                 for (DWORD i = 0; i < rd; ++i)
@@ -268,6 +279,11 @@ namespace smart7z::ui
                                     PostMessageW(st->hwnd, kMsgProgress, static_cast<WPARAM>(pct), 0);
                                 }
                             }
+                            else if (isErrLine(lineBuf))
+                            {
+                                if (!stdoutErrBuf.empty()) stdoutErrBuf.push_back('\n');
+                                stdoutErrBuf.append(lineBuf);
+                            }
                             lineBuf.clear();
                         }
                     }
@@ -279,6 +295,11 @@ namespace smart7z::ui
             }
 
             errThread.join();
+            if (!stdoutErrBuf.empty() && errBuf.find(stdoutErrBuf) == std::string::npos)
+            {
+                if (!errBuf.empty()) errBuf.push_back('\n');
+                errBuf.append(stdoutErrBuf);
+            }
             WaitForSingleObject(pi.hProcess, INFINITE);
 
             DWORD exitCode = 1;

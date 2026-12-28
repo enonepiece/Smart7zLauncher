@@ -71,9 +71,12 @@ namespace smart7z::ui
                     c = static_cast<char>(c - 'A' + 'a');
             }
             return lower.find("wrong password") != std::string::npos ||
+                   lower.find("cannot open encrypted archive") != std::string::npos ||
                    lower.find("can not open encrypted archive") != std::string::npos ||
                    lower.find("data error in encrypted file") != std::string::npos ||
-                   lower.find("enter password") != std::string::npos;
+                   lower.find("crc failed in encrypted") != std::string::npos ||
+                   lower.find("enter password") != std::string::npos ||
+                   lower.find("encrypted") != std::string::npos;
         }
     }
 

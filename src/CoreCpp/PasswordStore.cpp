@@ -154,7 +154,8 @@ namespace smart7z
     std::wstring PasswordStore::TryFindWorkingPassword(
         const SevenZipInfo& info,
         const std::wstring& archivePath,
-        const std::wstring& mcpArg)
+        const std::wstring& mcpArg,
+        const std::wstring& sampleEntryPath)
     {
         const auto saved = LoadPasswords();
         for (const auto& pwd : saved)
@@ -164,6 +165,8 @@ namespace smart7z
                 args.append(mcpArg).push_back(L' ');
             args.append(L"-p\"").append(SevenZipEngine::EscapePasswordForCmd(pwd)).append(L"\" ");
             args.append(L"-- \"").append(archivePath).push_back(L'"');
+            if (!sampleEntryPath.empty())
+                args.append(L" \"").append(sampleEntryPath).push_back(L'"');
 
             const auto res = SevenZipEngine::RunProcessCapture(info.cliPath, args);
             if (res.exitCode == 0)

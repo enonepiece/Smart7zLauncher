@@ -633,7 +633,15 @@ namespace smart7z::ui
                             RefreshPwdList(st);
                         }
                     }
-                    else if (id == IDOK) { PasswordStore::SavePasswords(st->passwords); st->closed = true; DestroyWindow(hwnd); }
+                    else if (id == IDOK)
+                    {
+                        const std::wstring pending = GetEditText(st->hEdit);
+                        if (!pending.empty() && std::find(st->passwords.begin(), st->passwords.end(), pending) == st->passwords.end())
+                            st->passwords.push_back(pending);
+                        PasswordStore::SavePasswords(st->passwords);
+                        st->closed = true;
+                        DestroyWindow(hwnd);
+                    }
                     else if (id == IDCANCEL) { st->closed = true; DestroyWindow(hwnd); }
                 }
                 return 0;

@@ -1015,6 +1015,7 @@ namespace smart7z::ui
                 if (!EqualsIgnoreCase(m_currentArchive, path))
                 {
                     m_currentPassword.clear();
+                    m_savedPwdChecked = false;
                     m_currentFolder.clear();
                     SetWindowTextW(m_hTxtSearch, L"");
                 }
@@ -1253,6 +1254,40 @@ namespace smart7z::ui
                 return out;
             }
 
+            bool TryAutoResolveSavedPassword(const std::wstring& preferredEntry = L"")
+            {
+                if (!m_currentPassword.empty())
+                    return true;
+                if (m_savedPwdChecked || m_currentArchive.empty())
+                    return false;
+
+                m_savedPwdChecked = true;
+                std::wstring sample = preferredEntry;
+                if (sample.empty())
+                {
+                    int64_t bestSize = -1;
+                    for (const auto& entry : m_entries)
+                    {
+                        if (!entry.isDirectory && entry.isEncrypted)
+                        {
+                            if (bestSize < 0 || entry.size < bestSize)
+                            {
+                                bestSize = entry.size;
+                                sample = entry.fullPath;
+                            }
+                        }
+                    }
+                }
+
+                const std::wstring saved = PasswordStore::TryFindWorkingPassword(m_info, m_currentArchive, m_activeMcpArg, sample);
+                if (!saved.empty())
+                {
+                    m_currentPassword = saved;
+                    return true;
+                }
+                return false;
+            }
+
             void UpdatePreviewForSelection()
             {
                 if (!m_previewVisible) return;
@@ -1271,9 +1306,15 @@ namespace smart7z::ui
                 }
                 const auto& e = m_entries[sel[0]];
                 if (e.isDirectory)
+                {
                     m_preview.ShowFolderSummary(e, m_entries);
+                }
                 else
+                {
+                    if (e.isEncrypted && m_currentPassword.empty())
+                        TryAutoResolveSavedPassword(e.fullPath);
                     m_preview.ShowEntryAsync(m_info, m_currentArchive, e, m_previewTempRoot, m_activeMcpArg, m_currentPassword);
+                }
             }
 
             void ActivateSelectedItem()
@@ -1290,32 +1331,69 @@ namespace smart7z::ui
 
                 if (e.isEncrypted && m_currentPassword.empty())
                 {
-                    auto pwd = ShowPasswordDialog(m_hwnd, L"輸入壓縮檔密碼", L"請輸入密碼以開啟「" + e.name + L"」：");
-                    if (!pwd.has_value() || pwd->empty())
-                        return;
-                    m_currentPassword = *pwd;
+                    if (!TryAutoResolveSavedPassword(e.fullPath))
+                    {
+                        auto pwd = ShowPasswordDialog(m_hwnd, L"輸入壓縮檔密碼", L"請輸入密碼以開啟「" + e.name + L"」：");
+                        if (!pwd.has_value() || pwd->empty())
+                            return;
+                        m_currentPassword = *pwd;
+                    }
                     UpdatePreviewForSelection();
-                    return;
+                }
+
+                // Decide whether to show progress dialog for large files (or solid non-zip archives)
+                bool showProgress = (e.size >= 5LL * 1024 * 1024);
+                if (!showProgress && !EqualsIgnoreCase(GetExtensionLower(m_currentArchive), L".zip"))
+                {
+                    std::error_code szEc;
+                    const auto archBytes = fs::file_size(m_currentArchive, szEc);
+                    if (!szEc && archBytes >= 10ULL * 1024 * 1024)
+                        showProgress = true;
                 }
 
                 // Extract single entry to temp and open with shell
                 const std::wstring outDir = m_previewTempRoot + L"\\open_" + std::to_wstring(GetTickCount64());
                 std::error_code ec;
                 fs::create_directories(outDir, ec);
-                std::wstring args = L"e -y -sccUTF-8 -mmt=on ";
+                std::wstring args = showProgress ? L"e -y -bsp1 -sccUTF-8 -mmt=on " : L"e -y -sccUTF-8 -mmt=on ";
                 if (m_info.SupportsMcp() && !m_activeMcpArg.empty())
                     args.append(m_activeMcpArg).push_back(L' ');
                 args.append(L"-p\"").append(SevenZipEngine::EscapePasswordForCmd(m_currentPassword)).append(L"\" ");
-                args.append(L"-o\"").append(outDir).append(L"\" -- \"").append(m_currentArchive).append(L"\" \"").append(e.fullPath).push_back(L'"');
+                args.append(L"-o\"").append(TrimTrailingSlashes(outDir)).append(L"\" -- \"").append(m_currentArchive).append(L"\" \"").append(e.fullPath).push_back(L'"');
 
-                const auto r = SevenZipEngine::RunProcessCapture(m_info.cliPath, args);
+                int exitCode = -1;
+                bool wasCancelled = false;
+                if (showProgress)
+                {
+                    const auto pr = RunSevenZipWithProgress(m_hwnd, L"正在解壓以開啟", e.name, m_info.cliPath, args, GetParentDir(m_currentArchive), false);
+                    exitCode = pr.exitCode;
+                    wasCancelled = pr.wasCancelled;
+                }
+                else
+                {
+                    const auto r = SevenZipEngine::RunProcessCapture(m_info.cliPath, args);
+                    exitCode = r.exitCode;
+                }
+
+                if (wasCancelled)
+                {
+                    fs::remove_all(outDir, ec);
+                    return;
+                }
+
                 const std::wstring extracted = outDir + L"\\" + e.name;
-                if (r.exitCode == 0 && FileExistsW(extracted))
+                if (exitCode == 0 && FileExistsW(extracted))
                 {
                     ShellExecuteW(m_hwnd, L"open", extracted.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
                 }
                 else
                 {
+                    fs::remove_all(outDir, ec);
+                    if (e.isEncrypted)
+                    {
+                        m_currentPassword.clear();
+                        m_savedPwdChecked = false;
+                    }
                     MessageBoxW(m_hwnd, L"無法開啟此檔案（密碼錯誤或檔案損毀）。", L"提示", MB_OK | MB_ICONWARNING);
                 }
             }
@@ -1411,12 +1489,37 @@ namespace smart7z::ui
             void ExtractToPath(const std::wstring& targetDir, bool selectedOnly)
             {
                 if (m_currentArchive.empty()) return;
+
+                std::vector<size_t> sel;
+                bool hasEncrypted = false;
+                if (selectedOnly)
+                {
+                    sel = GetSelectedEntryIndices();
+                    if (sel.empty()) return;
+                    for (size_t idx : sel)
+                        if (m_entries[idx].isEncrypted) { hasEncrypted = true; break; }
+                }
+                else
+                {
+                    for (const auto& entry : m_entries)
+                        if (entry.isEncrypted) { hasEncrypted = true; break; }
+                }
+
+                if (hasEncrypted && m_currentPassword.empty())
+                {
+                    if (!TryAutoResolveSavedPassword())
+                    {
+                        auto pwd = ShowPasswordDialog(m_hwnd, L"輸入壓縮檔密碼", L"解壓縮包含加密檔案，請輸入密碼：");
+                        if (!pwd.has_value() || pwd->empty())
+                            return;
+                        m_currentPassword = *pwd;
+                    }
+                }
+
                 std::wstring args = SevenZipEngine::BuildExtractArgs(m_info, m_currentArchive, targetDir, m_activeMcpArg, m_currentPassword, L"-aou");
                 std::wstring listFile;
                 if (selectedOnly)
                 {
-                    const auto sel = GetSelectedEntryIndices();
-                    if (sel.empty()) return;
                     std::vector<std::wstring> paths;
                     for (size_t idx : sel) paths.push_back(m_entries[idx].fullPath);
                     listFile = WriteListFileUtf8(paths);
@@ -1435,6 +1538,12 @@ namespace smart7z::ui
             void TestCurrentArchive()
             {
                 if (m_currentArchive.empty()) return;
+                bool hasEncrypted = false;
+                for (const auto& entry : m_entries)
+                    if (entry.isEncrypted) { hasEncrypted = true; break; }
+                if (hasEncrypted && m_currentPassword.empty())
+                    TryAutoResolveSavedPassword();
+
                 std::wstring args = L"t -y -bsp1 -sccUTF-8 -mmt=on ";
                 if (m_info.SupportsMcp() && !m_activeMcpArg.empty())
                     args.append(m_activeMcpArg).push_back(L' ');
@@ -1503,10 +1612,13 @@ namespace smart7z::ui
 
                 if (hasEncrypted && m_currentPassword.empty())
                 {
-                    const auto pwd = ShowPasswordDialog(m_hwnd, L"輸入壓縮檔密碼", L"拖拉解壓縮包含加密檔案，請先輸入密碼：");
-                    if (!pwd.has_value() || pwd->empty())
-                        return;
-                    m_currentPassword = *pwd;
+                    if (!TryAutoResolveSavedPassword())
+                    {
+                        const auto pwd = ShowPasswordDialog(m_hwnd, L"輸入壓縮檔密碼", L"拖拉解壓縮包含加密檔案，請先輸入密碼：");
+                        if (!pwd.has_value() || pwd->empty())
+                            return;
+                        m_currentPassword = *pwd;
+                    }
                 }
 
                 VirtualDragSpec spec;
@@ -1629,10 +1741,13 @@ namespace smart7z::ui
 
                 if (hasEncrypted && m_currentPassword.empty())
                 {
-                    const auto pwd = ShowPasswordDialog(m_hwnd, L"輸入壓縮檔密碼", L"拖拉解壓縮包含加密檔案，請先輸入密碼：");
-                    if (!pwd.has_value() || pwd->empty())
-                        return;
-                    m_currentPassword = *pwd;
+                    if (!TryAutoResolveSavedPassword())
+                    {
+                        const auto pwd = ShowPasswordDialog(m_hwnd, L"輸入壓縮檔密碼", L"拖拉解壓縮包含加密檔案，請先輸入密碼：");
+                        if (!pwd.has_value() || pwd->empty())
+                            return;
+                        m_currentPassword = *pwd;
+                    }
                 }
 
                 spec.password = m_currentPassword;
@@ -2212,7 +2327,10 @@ namespace smart7z::ui
                         if (!m_currentFolder.empty()) { m_currentFolder = GetParentDir(m_currentFolder); PopulateList(); }
                         break;
                     case kMenuOptPassword: PromptAndSetPassword(false); break;
-                    case kMenuOptPwdMgr: ShowPasswordManagerDialog(m_hwnd); break;
+                    case kMenuOptPwdMgr:
+                        ShowPasswordManagerDialog(m_hwnd);
+                        m_savedPwdChecked = false;
+                        break;
                     case kMenuOptComment:
                         if (!m_currentArchive.empty())
                             ShowTextViewerDialog(m_hwnd, L"壓縮檔註解 - " + GetFileName(m_currentArchive), L"（請透過 7-Zip 查看詳細註解）");
@@ -2367,6 +2485,7 @@ namespace smart7z::ui
             std::wstring m_currentArchive;
             std::wstring m_currentFolder;
             std::wstring m_currentPassword;
+            bool m_savedPwdChecked = false;
             std::wstring m_activeMcpArg;
 
             std::vector<ArchiveEntry> m_entries;
