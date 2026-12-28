@@ -140,22 +140,102 @@ namespace smart7z
             }
         }
 
-        bool RunElevatedPowerShell(const std::wstring& scriptContent, HWND owner)
+        std::wstring EscapePsSingleQuoted(const std::wstring& value)
         {
+            std::wstring out;
+            out.reserve(value.size());
+            for (wchar_t ch : value)
+            {
+                if (ch == L'\'')
+                    out.append(L"''");
+                else
+                    out.push_back(ch);
+            }
+            return out;
+        }
+
+        std::wstring ReadUtf8FileTrimmed(const std::wstring& path)
+        {
+            HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (h == INVALID_HANDLE_VALUE)
+                return {};
+            LARGE_INTEGER sz{};
+            std::string raw;
+            if (GetFileSizeEx(h, &sz) && sz.QuadPart > 0 && sz.QuadPart < 1024 * 1024)
+            {
+                raw.resize(static_cast<size_t>(sz.QuadPart));
+                DWORD read = 0;
+                if (!ReadFile(h, raw.data(), static_cast<DWORD>(raw.size()), &read, nullptr))
+                    raw.clear();
+                else
+                    raw.resize(read);
+            }
+            CloseHandle(h);
+
+            // Strip UTF-8 BOM if present
+            if (raw.size() >= 3 &&
+                static_cast<unsigned char>(raw[0]) == 0xEF &&
+                static_cast<unsigned char>(raw[1]) == 0xBB &&
+                static_cast<unsigned char>(raw[2]) == 0xBF)
+            {
+                raw.erase(0, 3);
+            }
+
+            std::wstring w = Utf8ToWide(raw);
+            while (!w.empty() && (w.back() == L'\r' || w.back() == L'\n' || w.back() == L' ' || w.back() == L'\t'))
+                w.pop_back();
+            return w;
+        }
+
+        void RestartExplorer()
+        {
+            SHELLEXECUTEINFOW sei{};
+            sei.cbSize = sizeof(sei);
+            sei.fMask = SEE_MASK_NOCLOSEPROCESS;
+            sei.lpFile = L"taskkill.exe";
+            sei.lpParameters = L"/F /IM explorer.exe";
+            sei.nShow = SW_HIDE;
+            if (ShellExecuteExW(&sei) && sei.hProcess)
+            {
+                WaitForSingleObject(sei.hProcess, 10000);
+                CloseHandle(sei.hProcess);
+            }
+            ShellExecuteW(nullptr, L"open", L"explorer.exe", nullptr, nullptr, SW_SHOWNORMAL);
+        }
+
+        bool RunElevatedPowerShell(const std::wstring& scriptContent, HWND owner, std::wstring& outError, bool& outCancelled)
+        {
+            outError.clear();
+            outCancelled = false;
+
             wchar_t tempDir[MAX_PATH]{};
             GetTempPathW(MAX_PATH, tempDir);
-            const std::wstring ps1Path = std::wstring(tempDir) + L"Smart7zMenu_" + std::to_wstring(GetTickCount64()) + L".ps1";
+            const std::wstring tick = std::to_wstring(GetTickCount64());
+            const std::wstring ps1Path = std::wstring(tempDir) + L"Smart7zMenu_" + tick + L".ps1";
+            const std::wstring errLogPath = std::wstring(tempDir) + L"Smart7zMenuErr_" + tick + L".txt";
+
+            const std::wstring wrapped =
+                L"$ErrorActionPreference = 'Stop'\n"
+                L"try {\n" +
+                scriptContent +
+                L"\n} catch {\n"
+                L"  $_.Exception.Message | Out-File -FilePath '" + EscapePsSingleQuoted(errLogPath) + L"' -Encoding UTF8\n"
+                L"  exit 1\n"
+                L"}\n";
 
             // Write UTF-8 with BOM for Windows PowerShell 5.1
-            std::string body = "\xEF\xBB\xBF" + WideToUtf8(scriptContent);
+            std::string body = "\xEF\xBB\xBF" + WideToUtf8(wrapped);
             HANDLE h = CreateFileW(ps1Path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
             if (h == INVALID_HANDLE_VALUE)
+            {
+                outError = L"無法建立暫存 PowerShell 腳本檔。";
                 return false;
+            }
             DWORD written = 0;
             WriteFile(h, body.data(), static_cast<DWORD>(body.size()), &written, nullptr);
             CloseHandle(h);
 
-            const std::wstring params = L"-NoProfile -ExecutionPolicy Bypass -File \"" + ps1Path + L"\"";
+            const std::wstring params = L"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + ps1Path + L"\"";
             SHELLEXECUTEINFOW sei{};
             sei.cbSize = sizeof(sei);
             sei.fMask = SEE_MASK_NOCLOSEPROCESS;
@@ -173,8 +253,24 @@ namespace smart7z
                 GetExitCodeProcess(sei.hProcess, &exitCode);
                 CloseHandle(sei.hProcess);
                 ok = (exitCode == 0);
+                if (!ok)
+                {
+                    outError = ReadUtf8FileTrimmed(errLogPath);
+                    if (outError.empty())
+                        outError = L"PowerShell 執行失敗（結束代碼：" + std::to_wstring(exitCode) + L"）。";
+                }
             }
+            else
+            {
+                const DWORD err = GetLastError();
+                if (err == ERROR_CANCELLED)
+                    outCancelled = true;
+                else
+                    outError = L"無法啟動系統管理員權限 PowerShell（錯誤代碼：" + std::to_wstring(err) + L"）。";
+            }
+
             DeleteFileW(ps1Path.c_str());
+            DeleteFileW(errLogPath.c_str());
             return ok;
         }
     }
@@ -370,10 +466,29 @@ namespace smart7z
 
     bool FileAssoc::IsWin11ContextMenuRegistered()
     {
-        const std::wstring cmd = L"-NoProfile -NonInteractive -Command \"if (Get-AppxPackage -Name '" +
-            std::wstring(kPackageFamilyPrefix) + L"' -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }\"";
-        const auto res = SevenZipEngine::RunProcessCapture(L"powershell.exe", cmd);
-        return res.exitCode == 0;
+        const wchar_t* kPackagesSubKey =
+            L"Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages";
+        HKEY hKey = nullptr;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, kPackagesSubKey, 0, KEY_READ, &hKey) != ERROR_SUCCESS)
+            return false;
+
+        const std::wstring prefix = ToLowerAscii(std::wstring(kPackageFamilyPrefix) + L"_");
+        bool found = false;
+        DWORD idx = 0;
+        wchar_t nameBuf[512]{};
+        DWORD nameLen = 512;
+        while (RegEnumKeyExW(hKey, idx++, nameBuf, &nameLen, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS)
+        {
+            const std::wstring lower = ToLowerAscii(std::wstring(nameBuf, nameLen));
+            if (lower.rfind(prefix, 0) == 0)
+            {
+                found = true;
+                break;
+            }
+            nameLen = 512;
+        }
+        RegCloseKey(hKey);
+        return found;
     }
 
     bool FileAssoc::InstallWin11ContextMenuInteractive(HWND owner)
@@ -409,46 +524,111 @@ namespace smart7z
         }
 
         const std::wstring msixPath = std::wstring(tempDir) + L"Smart7zSparse.msix";
-        const std::wstring psScript =
-            L"$ErrorActionPreference = 'Stop'\n"
-            L"$stage = '" + stageDir + L"'\n"
-            L"$msix = '" + msixPath + L"'\n"
-            L"$extLoc = '" + distDir + L"'\n"
-            L"$sdkRoot = 'C:\\Program Files (x86)\\Windows Kits\\10\\bin'\n"
-            L"$makeappx = Get-ChildItem $sdkRoot -Recurse -Filter 'makeappx.exe' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -like '*\\x64\\*' } | Sort-Object FullName -Descending | Select-Object -First 1\n"
-            L"$signtool = Get-ChildItem $sdkRoot -Recurse -Filter 'signtool.exe' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -like '*\\x64\\*' } | Sort-Object FullName -Descending | Select-Object -First 1\n"
-            L"if (-not $makeappx -or -not $signtool) { throw 'Windows SDK makeappx/signtool not found' }\n"
-            L"$cert = Get-ChildItem Cert:\\LocalMachine\\My | Where-Object { $_.Subject -eq 'CN=Smart7zLauncherDev' } | Select-Object -First 1\n"
-            L"if (-not $cert) { $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=Smart7zLauncherDev' -KeyUsage DigitalSignature -CertStoreLocation 'Cert:\\LocalMachine\\My' -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3','2.5.29.19={text}') }\n"
-            L"$cer = Join-Path $env:TEMP 'Smart7zLauncherDev.cer'\n"
-            L"Export-Certificate -Cert $cert -FilePath $cer -Force | Out-Null\n"
-            L"Import-Certificate -FilePath $cer -CertStoreLocation 'Cert:\\LocalMachine\\TrustedPeople' | Out-Null\n"
-            L"if (Test-Path $msix) { Remove-Item $msix -Force }\n"
-            L"& $makeappx.FullName pack /d $stage /p $msix /nv /o | Out-Null\n"
-            L"& $signtool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint $msix | Out-Null\n"
-            L"Get-AppxPackage -Name 'Smart7zLauncher.ShellExt' -ErrorAction SilentlyContinue | Remove-AppxPackage -ErrorAction SilentlyContinue\n"
-            L"Add-AppxPackage -Path $msix -ExternalLocation $extLoc\n"
-            L"Remove-Item $cer -Force -ErrorAction SilentlyContinue\n";
+        const std::wstring sDir = EscapePsSingleQuoted(stageDir);
+        const std::wstring mPath = EscapePsSingleQuoted(msixPath);
+        const std::wstring extLoc = EscapePsSingleQuoted(distDir);
 
-        const bool ok = RunElevatedPowerShell(psScript, owner);
+        const std::wstring psScript =
+            L"$SdkBinRoot = 'C:\\Program Files (x86)\\Windows Kits\\10\\bin'\n"
+            L"if (-not (Test-Path $SdkBinRoot)) {\n"
+            L"    throw '找不到 Windows SDK 工具目錄 (Windows Kits\\10\\bin)。'\n"
+            L"}\n"
+            L"$ValidSdk = Get-ChildItem -Path $SdkBinRoot -Directory |\n"
+            L"    Where-Object { $_.Name -match '^\\d+\\.\\d+\\.\\d+\\.\\d+$' } |\n"
+            L"    ForEach-Object {\n"
+            L"        $m = Join-Path $_.FullName 'x64\\makeappx.exe'\n"
+            L"        $s = Join-Path $_.FullName 'x64\\signtool.exe'\n"
+            L"        if ((Test-Path $m) -and (Test-Path $s)) {\n"
+            L"            [PSCustomObject]@{ Version = [Version]$_.Name; MakeAppx = $m; SignTool = $s }\n"
+            L"        }\n"
+            L"    } |\n"
+            L"    Sort-Object Version -Descending |\n"
+            L"    Select-Object -First 1\n"
+            L"if (-not $ValidSdk) {\n"
+            L"    throw '找不到同時包含 x64\\makeappx.exe 與 x64\\signtool.exe 的 Windows SDK 版本。'\n"
+            L"}\n"
+            L"$Cert = Get-ChildItem -Path 'Cert:\\CurrentUser\\My' |\n"
+            L"    Where-Object { $_.Subject -eq 'CN=Smart7zLauncherDev' -and $_.NotAfter -gt (Get-Date).AddDays(1) } |\n"
+            L"    Sort-Object NotAfter -Descending |\n"
+            L"    Select-Object -First 1\n"
+            L"if (-not $Cert) {\n"
+            L"    $Cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=Smart7zLauncherDev' -KeyUsage DigitalSignature -FriendlyName 'Smart7zLauncher Dev Signing Certificate' -CertStoreLocation 'Cert:\\CurrentUser\\My' -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3','2.5.29.19={text}')\n"
+            L"}\n"
+            L"$Trusted = Get-ChildItem -Path 'Cert:\\LocalMachine\\TrustedPeople' -ErrorAction SilentlyContinue |\n"
+            L"    Where-Object { $_.Thumbprint -eq $Cert.Thumbprint }\n"
+            L"if (-not $Trusted) {\n"
+            L"    $TempCer = Join-Path $env:TEMP 'Smart7zLauncherDev.cer'\n"
+            L"    Export-Certificate -Cert $Cert -FilePath $TempCer -Force | Out-Null\n"
+            L"    try {\n"
+            L"        Import-Certificate -FilePath $TempCer -CertStoreLocation 'Cert:\\LocalMachine\\TrustedPeople' | Out-Null\n"
+            L"    } finally {\n"
+            L"        Remove-Item -Path $TempCer -Force -ErrorAction SilentlyContinue\n"
+            L"    }\n"
+            L"}\n"
+            L"$outPack = & $ValidSdk.MakeAppx pack /d '" + sDir + L"' /p '" + mPath + L"' /nv /o 2>&1\n"
+            L"if ($LASTEXITCODE -ne 0) {\n"
+            L"    throw ('makeappx.exe 打包失敗：' + ($outPack -join \"`n\"))\n"
+            L"}\n"
+            L"$outSign = & $ValidSdk.SignTool sign /fd SHA256 /sha1 $Cert.Thumbprint /s My '" + mPath + L"' 2>&1\n"
+            L"if ($LASTEXITCODE -ne 0) {\n"
+            L"    throw ('signtool.exe 簽章失敗：' + ($outSign -join \"`n\"))\n"
+            L"}\n"
+            L"$Existing = Get-AppxPackage -Name 'Smart7zLauncher.ShellExt' -ErrorAction SilentlyContinue\n"
+            L"if ($Existing) {\n"
+            L"    Remove-AppxPackage -Package $Existing.PackageFullName\n"
+            L"}\n"
+            L"Add-AppxPackage -Path '" + mPath + L"' -ExternalLocation '" + extLoc + L"'\n";
+
+        std::wstring errMsg;
+        bool cancelled = false;
+        const bool ok = RunElevatedPowerShell(psScript, owner, errMsg, cancelled);
         fs::remove_all(stageDir, ec);
-        if (ok)
+        if (!ok)
         {
-            MessageBoxW(owner, L"已成功註冊 Windows 11 原生右鍵選單（Smart7z）！\n若未立即出現，請重新啟動檔案總管或至「設定 → 個人化 → 右鍵選單」開啟顯示。", L"安裝成功", MB_OK | MB_ICONINFORMATION);
+            if (!cancelled)
+            {
+                const std::wstring text = L"安裝 Windows 11 第一層右鍵選單失敗：\n\n" + errMsg;
+                MessageBoxW(owner, text.c_str(), L"Smart7zLauncher - 安裝失敗", MB_OK | MB_ICONERROR);
+            }
+            return false;
         }
-        return ok;
+
+        const int reply = MessageBoxW(
+            owner,
+            L"Windows 11 第一層右鍵選單（Sparse Package）已註冊成功！\n\n是否立即重新啟動檔案總管 (explorer.exe) 以立即套用？",
+            L"Smart7zLauncher - 安裝完成",
+            MB_YESNO | MB_ICONINFORMATION);
+        if (reply == IDYES)
+        {
+            RestartExplorer();
+        }
+        return true;
     }
 
     bool FileAssoc::UninstallWin11ContextMenuInteractive(HWND owner)
     {
         const std::wstring psScript =
             L"Get-AppxPackage -Name 'Smart7zLauncher.ShellExt' -ErrorAction SilentlyContinue | Remove-AppxPackage -ErrorAction SilentlyContinue\n"
-            L"Get-ChildItem Cert:\\LocalMachine\\TrustedPeople | Where-Object { $_.Subject -eq 'CN=Smart7zLauncherDev' } | Remove-Item -ErrorAction SilentlyContinue\n";
-        const bool ok = RunElevatedPowerShell(psScript, owner);
-        if (ok)
+            L"Get-ChildItem Cert:\\LocalMachine\\TrustedPeople -ErrorAction SilentlyContinue | Where-Object { $_.Subject -eq 'CN=Smart7zLauncherDev' } | Remove-Item -ErrorAction SilentlyContinue\n";
+
+        std::wstring errMsg;
+        bool cancelled = false;
+        const bool ok = RunElevatedPowerShell(psScript, owner, errMsg, cancelled);
+        if (!ok)
         {
-            MessageBoxW(owner, L"已移除 Windows 11 原生右鍵選單。", L"移除完成", MB_OK | MB_ICONINFORMATION);
+            if (!cancelled)
+            {
+                const std::wstring text = L"移除 Windows 11 第一層右鍵選單失敗：\n\n" + errMsg;
+                MessageBoxW(owner, text.c_str(), L"Smart7zLauncher - 移除失敗", MB_OK | MB_ICONERROR);
+            }
+            return false;
         }
-        return ok;
+
+        MessageBoxW(
+            owner,
+            L"已乾淨移除 Windows 11 第一層右鍵選單與測試憑證。\n\n若 DLL 仍被檔案總管載入，重新啟動檔案總管後即可完全釋放。",
+            L"Smart7zLauncher - 移除完成",
+            MB_OK | MB_ICONINFORMATION);
+        return true;
     }
 }
