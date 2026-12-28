@@ -227,6 +227,8 @@ namespace smart7z::ui
         LRESULT CALLBACK HoverBtnSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, UINT_PTR uIdSubclass, DWORD_PTR dwRefData)
         {
             UNREFERENCED_PARAMETER(dwRefData);
+            if (msg == WM_ERASEBKGND)
+                return 1;
             if (msg == WM_MOUSEMOVE)
             {
                 if (!GetPropW(hwnd, kHoverProp))
@@ -509,9 +511,12 @@ namespace smart7z::ui
         const int w = rc.right - rc.left;
         const int h = rc.bottom - rc.top;
 
+        DoubleBufferDC db(dis->hDC, rc);
+        HDC hdc = db.Get();
+
         // Clear outer corner background
         HBRUSH hOuter = CreateSolidBrush(isPrimary || hovered || pressed || !iconOnly ? parentBg : t.surface);
-        FillRect(dis->hDC, &rc, hOuter);
+        FillRect(hdc, &rc, hOuter);
         DeleteObject(hOuter);
 
         COLORREF bg = t.surfaceAlt;
@@ -538,7 +543,7 @@ namespace smart7z::ui
         }
 
         {
-            Gdiplus::Graphics g(dis->hDC);
+            Gdiplus::Graphics g(hdc);
             g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
             const float radius = static_cast<float>(ScalePx(6, dpi));
             Gdiplus::GraphicsPath path;
@@ -595,14 +600,17 @@ namespace smart7z::ui
         GetWindowTextW(dis->hwndItem, text, 128);
         if (text[0] != L'\0')
         {
-            SetBkMode(dis->hDC, TRANSPARENT);
-            SetTextColor(dis->hDC, fg);
+            HGDIOBJ curFont = GetCurrentObject(dis->hDC, OBJ_FONT);
+            HGDIOBJ oldFont = curFont ? SelectObject(hdc, curFont) : nullptr;
+            SetBkMode(hdc, TRANSPARENT);
+            SetTextColor(hdc, fg);
             RECT tr = rc;
             if (iconKey && *iconKey)
                 tr.left += ScalePx(28, dpi);
             if (hasChevron)
                 tr.right -= ScalePx(16, dpi);
-            DrawTextW(dis->hDC, text, -1, &tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            DrawTextW(hdc, text, -1, &tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            if (oldFont) SelectObject(hdc, oldFont);
         }
     }
 
@@ -619,6 +627,9 @@ namespace smart7z::ui
         const bool disabled = (dis->itemState & ODS_DISABLED) != 0;
         const RECT& rc = dis->rcItem;
 
+        DoubleBufferDC db(dis->hDC, rc);
+        HDC hdc = db.Get();
+
         // Fill background matching parent surface
         HBRUSH bgBr = t.hBrSurface;
         HWND hParent = GetParent(dis->hwndItem);
@@ -628,14 +639,14 @@ namespace smart7z::ui
             if (pbr == t.hBrSidebar) bgBr = t.hBrSidebar;
             else if (pbr == t.hBrSurfaceAlt) bgBr = t.hBrSurfaceAlt;
         }
-        FillRect(dis->hDC, &rc, bgBr);
+        FillRect(hdc, &rc, bgBr);
 
         const float boxSz = static_cast<float>(ScalePx(16, dpi));
         const float bx = static_cast<float>(rc.left + 1);
         const float by = rc.top + ((rc.bottom - rc.top) - boxSz) / 2.0f;
 
         {
-            Gdiplus::Graphics g(dis->hDC);
+            Gdiplus::Graphics g(hdc);
             g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
             Gdiplus::GraphicsPath path;
             AddRoundedRectPath(path, bx, by, boxSz, boxSz, static_cast<float>(ScalePx(3, dpi)));
@@ -661,11 +672,14 @@ namespace smart7z::ui
 
         wchar_t text[160]{};
         GetWindowTextW(dis->hwndItem, text, 160);
-        SetBkMode(dis->hDC, TRANSPARENT);
-        SetTextColor(dis->hDC, disabled ? t.textMuted : t.textPrimary);
+        HGDIOBJ curFont = GetCurrentObject(dis->hDC, OBJ_FONT);
+        HGDIOBJ oldFont = curFont ? SelectObject(hdc, curFont) : nullptr;
+        SetBkMode(hdc, TRANSPARENT);
+        SetTextColor(hdc, disabled ? t.textMuted : t.textPrimary);
         RECT tr = rc;
         tr.left += ScalePx(24, dpi);
-        DrawTextW(dis->hDC, text, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        DrawTextW(hdc, text, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        if (oldFont) SelectObject(hdc, oldFont);
     }
 
     HWND CreateTooltipForControl(HWND parent, HWND target, const wchar_t* text)

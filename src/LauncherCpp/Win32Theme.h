@@ -48,6 +48,58 @@ namespace smart7z::ui
     void SubclassHoverButton(HWND hBtn);
     bool IsButtonHovered(HWND hBtn);
 
+    class DoubleBufferDC
+    {
+    public:
+        DoubleBufferDC(HDC targetDc, const RECT& rc)
+            : m_targetDc(targetDc), m_rc(rc)
+        {
+            const int w = rc.right - rc.left;
+            const int h = rc.bottom - rc.top;
+            if (!targetDc || w <= 0 || h <= 0)
+                return;
+            m_memDc = CreateCompatibleDC(targetDc);
+            if (!m_memDc)
+                return;
+            m_bmp = CreateCompatibleBitmap(targetDc, w, h);
+            if (!m_bmp)
+            {
+                DeleteDC(m_memDc);
+                m_memDc = nullptr;
+                return;
+            }
+            m_oldBmp = SelectObject(m_memDc, m_bmp);
+            SetViewportOrgEx(m_memDc, -rc.left, -rc.top, nullptr);
+        }
+
+        ~DoubleBufferDC()
+        {
+            if (m_memDc && m_bmp)
+            {
+                const int w = m_rc.right - m_rc.left;
+                const int h = m_rc.bottom - m_rc.top;
+                SetViewportOrgEx(m_memDc, 0, 0, nullptr);
+                BitBlt(m_targetDc, m_rc.left, m_rc.top, w, h, m_memDc, 0, 0, SRCCOPY);
+                if (m_oldBmp)
+                    SelectObject(m_memDc, m_oldBmp);
+                DeleteObject(m_bmp);
+                DeleteDC(m_memDc);
+            }
+        }
+
+        DoubleBufferDC(const DoubleBufferDC&) = delete;
+        DoubleBufferDC& operator=(const DoubleBufferDC&) = delete;
+
+        HDC Get() const { return m_memDc ? m_memDc : m_targetDc; }
+
+    private:
+        HDC m_targetDc = nullptr;
+        HDC m_memDc = nullptr;
+        HBITMAP m_bmp = nullptr;
+        HGDIOBJ m_oldBmp = nullptr;
+        RECT m_rc{};
+    };
+
     void DrawFlatBorderFrame(HDC hdc, const RECT& rc, COLORREF fill, COLORREF border);
     void DrawFlatButton(const DRAWITEMSTRUCT* dis, bool isPrimary);
 

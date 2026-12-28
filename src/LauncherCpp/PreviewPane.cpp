@@ -307,7 +307,7 @@ namespace smart7z::ui
         SendMessageW(m_hBtnExternal, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFontSmall), TRUE);
 
         LayoutChildren();
-        InvalidateRect(m_hwnd, nullptr, TRUE);
+        InvalidateRect(m_hwnd, nullptr, FALSE);
     }
 
     void PreviewPane::LayoutChildren()
@@ -383,7 +383,7 @@ namespace smart7z::ui
             SetWindowTextW(m_hBtnCardAction, actionText.c_str());
             ShowWindow(m_hBtnCardAction, SW_SHOW);
         }
-        InvalidateRect(m_hwnd, nullptr, TRUE);
+        InvalidateRect(m_hwnd, nullptr, FALSE);
     }
 
     void PreviewPane::ShowEmpty(const std::wstring& message)
@@ -603,7 +603,7 @@ namespace smart7z::ui
         {
         case WM_SIZE:
             LayoutChildren();
-            InvalidateRect(m_hwnd, nullptr, TRUE);
+            InvalidateRect(m_hwnd, nullptr, FALSE);
             return 0;
 
         case WM_CTLCOLORSTATIC:
@@ -689,7 +689,7 @@ namespace smart7z::ui
                 m_showImage = true;
                 SetHeader(m_lastEntry.name, true, false);
                 SetWindowTextW(m_hLblFooter, payload->footer.c_str());
-                InvalidateRect(m_hwnd, nullptr, TRUE);
+                InvalidateRect(m_hwnd, nullptr, FALSE);
             }
             else
             {
@@ -709,66 +709,72 @@ namespace smart7z::ui
             return 0;
         }
 
+        case WM_ERASEBKGND:
+            return 1;
+
         case WM_PAINT:
         {
             PAINTSTRUCT ps{};
-            HDC hdc = BeginPaint(m_hwnd, &ps);
+            HDC targetHdc = BeginPaint(m_hwnd, &ps);
             RECT cr{};
             GetClientRect(m_hwnd, &cr);
-            const int hdrH = ScalePx(38, m_dpi);
-            const int ftrH = ScalePx(26, m_dpi);
-            const int outerPad = ScalePx(6, m_dpi);
-
-            // Outer SidebarBg background
-            FillRect(hdc, &cr, t.hBrSidebar);
-
-            // Header strip (Surface) + preview icon
-            RECT hdrRc{ 0, 0, cr.right, hdrH };
-            FillRect(hdc, &hdrRc, t.hBrSurface);
-            const int icoSz = ScalePx(16, m_dpi);
-            DrawVectorIcon(hdc, L"preview", ScalePx(10, m_dpi), (hdrH - icoSz) / 2, icoSz, t.textPrimary);
-
-            // Footer strip (SurfaceAlt)
-            RECT ftrRc{ 0, cr.bottom - ftrH, cr.right, cr.bottom };
-            FillRect(hdc, &ftrRc, t.hBrSurfaceAlt);
-
-            // Inner 1px-bordered Surface card
-            RECT cardRc{ outerPad, hdrH + outerPad, cr.right - outerPad, cr.bottom - ftrH - outerPad };
-            if (cardRc.right > cardRc.left && cardRc.bottom > cardRc.top)
-                DrawFlatBorderFrame(hdc, cardRc, t.surface, t.border);
-
-            // Separator lines
-            HPEN pen = CreatePen(PS_SOLID, 1, t.border);
-            HGDIOBJ oldPen = SelectObject(hdc, pen);
-            MoveToEx(hdc, 0, hdrH, nullptr);
-            LineTo(hdc, cr.right, hdrH);
-            MoveToEx(hdc, 0, cr.bottom - ftrH, nullptr);
-            LineTo(hdc, cr.right, cr.bottom - ftrH);
-            SelectObject(hdc, oldPen);
-            DeleteObject(pen);
-
-            if (m_showImage && m_hBitmap && m_imgW > 0 && m_imgH > 0)
             {
-                const int pad = outerPad + ScalePx(6, m_dpi);
-                const int areaX = pad;
-                const int areaY = hdrH + pad;
-                const int areaW = std::max(1, static_cast<int>(cr.right - pad * 2));
-                const int areaH = std::max(1, static_cast<int>(cr.bottom - hdrH - ftrH - pad * 2));
+                DoubleBufferDC db(targetHdc, cr);
+                HDC hdc = db.Get();
+                const int hdrH = ScalePx(38, m_dpi);
+                const int ftrH = ScalePx(26, m_dpi);
+                const int outerPad = ScalePx(6, m_dpi);
 
-                const double scale = std::min(static_cast<double>(areaW) / m_imgW, static_cast<double>(areaH) / m_imgH);
-                const int drawW = std::max(1, static_cast<int>(m_imgW * scale));
-                const int drawH = std::max(1, static_cast<int>(m_imgH * scale));
-                const int drawX = areaX + (areaW - drawW) / 2;
-                const int drawY = areaY + (areaH - drawH) / 2;
+                // Outer SidebarBg background
+                FillRect(hdc, &cr, t.hBrSidebar);
 
-                HDC memDC = CreateCompatibleDC(hdc);
-                HGDIOBJ oldBmp = SelectObject(memDC, m_hBitmap);
-                SetStretchBltMode(hdc, HALFTONE);
-                StretchBlt(hdc, drawX, drawY, drawW, drawH, memDC, 0, 0, m_imgW, m_imgH, SRCCOPY);
-                SelectObject(memDC, oldBmp);
-                DeleteDC(memDC);
+                // Header strip (Surface) + preview icon
+                RECT hdrRc{ 0, 0, cr.right, hdrH };
+                FillRect(hdc, &hdrRc, t.hBrSurface);
+                const int icoSz = ScalePx(16, m_dpi);
+                DrawVectorIcon(hdc, L"preview", ScalePx(10, m_dpi), (hdrH - icoSz) / 2, icoSz, t.textPrimary);
+
+                // Footer strip (SurfaceAlt)
+                RECT ftrRc{ 0, cr.bottom - ftrH, cr.right, cr.bottom };
+                FillRect(hdc, &ftrRc, t.hBrSurfaceAlt);
+
+                // Inner 1px-bordered Surface card
+                RECT cardRc{ outerPad, hdrH + outerPad, cr.right - outerPad, cr.bottom - ftrH - outerPad };
+                if (cardRc.right > cardRc.left && cardRc.bottom > cardRc.top)
+                    DrawFlatBorderFrame(hdc, cardRc, t.surface, t.border);
+
+                // Separator lines
+                HPEN pen = CreatePen(PS_SOLID, 1, t.border);
+                HGDIOBJ oldPen = SelectObject(hdc, pen);
+                MoveToEx(hdc, 0, hdrH, nullptr);
+                LineTo(hdc, cr.right, hdrH);
+                MoveToEx(hdc, 0, cr.bottom - ftrH, nullptr);
+                LineTo(hdc, cr.right, cr.bottom - ftrH);
+                SelectObject(hdc, oldPen);
+                DeleteObject(pen);
+
+                if (m_showImage && m_hBitmap && m_imgW > 0 && m_imgH > 0)
+                {
+                    const int pad = outerPad + ScalePx(6, m_dpi);
+                    const int areaX = pad;
+                    const int areaY = hdrH + pad;
+                    const int areaW = std::max(1, static_cast<int>(cr.right - pad * 2));
+                    const int areaH = std::max(1, static_cast<int>(cr.bottom - hdrH - ftrH - pad * 2));
+
+                    const double scale = std::min(static_cast<double>(areaW) / m_imgW, static_cast<double>(areaH) / m_imgH);
+                    const int drawW = std::max(1, static_cast<int>(m_imgW * scale));
+                    const int drawH = std::max(1, static_cast<int>(m_imgH * scale));
+                    const int drawX = areaX + (areaW - drawW) / 2;
+                    const int drawY = areaY + (areaH - drawH) / 2;
+
+                    HDC memDC = CreateCompatibleDC(hdc);
+                    HGDIOBJ oldBmp = SelectObject(memDC, m_hBitmap);
+                    SetStretchBltMode(hdc, HALFTONE);
+                    StretchBlt(hdc, drawX, drawY, drawW, drawH, memDC, 0, 0, m_imgW, m_imgH, SRCCOPY);
+                    SelectObject(memDC, oldBmp);
+                    DeleteDC(memDC);
+                }
             }
-
             EndPaint(m_hwnd, &ps);
             return 0;
         }

@@ -823,6 +823,7 @@ namespace smart7z::ui
                 TreeView_SetBkColor(m_hTree, t.sidebarBg);
                 TreeView_SetTextColor(m_hTree, t.textPrimary);
                 TreeView_SetItemHeight(m_hTree, ScalePx(26, m_dpi));
+                TreeView_SetExtendedStyle(m_hTree, TVS_EX_DOUBLEBUFFER, TVS_EX_DOUBLEBUFFER);
                 SetWindowTheme(m_hTree, t.isDark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
                 if (m_sysImageList)
                     TreeView_SetImageList(m_hTree, m_sysImageList, TVSIL_NORMAL);
@@ -881,16 +882,25 @@ namespace smart7z::ui
                 const int sbH = S(26);
 
                 // Toolbar buttons (matching C# icon-first Fluent layout)
+                HDWP hdwp = BeginDeferWindowPos(14);
+                auto deferMove = [&](HWND hCtrl, int mx, int my, int mw, int mh) {
+                    if (!hCtrl) return;
+                    if (hdwp)
+                        hdwp = DeferWindowPos(hdwp, hCtrl, nullptr, mx, my, mw, mh, SWP_NOZORDER | SWP_NOACTIVATE);
+                    else
+                        MoveWindow(hCtrl, mx, my, mw, mh, FALSE);
+                };
+
                 int x = pad;
                 const int btnY = S(7);
                 const int btnH = S(30);
                 const int iconBtnW = S(34);
-                MoveWindow(m_hBtnOpen, x, btnY, iconBtnW, btnH, TRUE); x += iconBtnW + S(4);
-                MoveWindow(m_hBtnCompress, x, btnY, iconBtnW, btnH, TRUE); x += iconBtnW + S(14);
-                MoveWindow(m_hBtnSmartExtract, x, btnY, S(104), btnH, TRUE); x += S(108);
-                MoveWindow(m_hBtnExtractMenu, x, btnY, S(46), btnH, TRUE); x += S(58);
-                MoveWindow(m_hBtnEncoding, x, btnY, S(82), btnH, TRUE);
-                MoveWindow(m_hBtnOptions, std::max(x + S(88), w - pad - S(46)), btnY, S(46), btnH, TRUE);
+                deferMove(m_hBtnOpen, x, btnY, iconBtnW, btnH); x += iconBtnW + S(4);
+                deferMove(m_hBtnCompress, x, btnY, iconBtnW, btnH); x += iconBtnW + S(14);
+                deferMove(m_hBtnSmartExtract, x, btnY, S(104), btnH); x += S(108);
+                deferMove(m_hBtnExtractMenu, x, btnY, S(46), btnH); x += S(58);
+                deferMove(m_hBtnEncoding, x, btnY, S(82), btnH);
+                deferMove(m_hBtnOptions, std::max(x + S(88), w - pad - S(46)), btnY, S(46), btnH);
 
                 // Navigation & search bar with flat painted border frames
                 const int navY = tbH + S(5);
@@ -903,12 +913,12 @@ namespace smart7z::ui
                 m_pathFrameRc = { pathX, navY, pathX + pathW, navY + boxH };
                 m_searchFrameRc = { searchX, navY, searchX + searchW, navY + boxH };
 
-                MoveWindow(m_hBtnUp, pad, navY, S(32), boxH, TRUE);
+                deferMove(m_hBtnUp, pad, navY, S(32), boxH);
                 const int editInsetY = std::max(S(3), (boxH - S(18)) / 2);
-                MoveWindow(m_hTxtPath, pathX + S(8), navY + editInsetY, std::max(20, pathW - S(16)), boxH - editInsetY * 2, TRUE);
+                deferMove(m_hTxtPath, pathX + S(8), navY + editInsetY, std::max(20, pathW - S(16)), boxH - editInsetY * 2);
                 const int clearW = S(22);
-                MoveWindow(m_hTxtSearch, searchX + S(8), navY + editInsetY, std::max(20, searchW - S(12) - clearW), boxH - editInsetY * 2, TRUE);
-                MoveWindow(m_hBtnClearSearch, searchX + searchW - clearW - S(2), navY + S(2), clearW, boxH - S(4), TRUE);
+                deferMove(m_hTxtSearch, searchX + S(8), navY + editInsetY, std::max(20, searchW - S(12) - clearW), boxH - editInsetY * 2);
+                deferMove(m_hBtnClearSearch, searchX + searchW - clearW - S(2), navY + S(2), clearW, boxH - S(4));
 
                 const int bodyY = tbH + navH;
                 const int bodyH = std::max(80, h - bodyY - sbH);
@@ -924,18 +934,23 @@ namespace smart7z::ui
                     int leftH = ScalePx(m_settings.leftSplitterDistance, m_dpi);
                     leftH = std::clamp(leftH, S(80), std::max(S(80), bodyH - S(100)));
                     m_hSplitterRc = { 0, bodyY + leftH, outerX, bodyY + leftH + splitW };
-                    MoveWindow(m_hTree, 0, bodyY, outerX, leftH, TRUE);
-                    MoveWindow(m_preview.GetHwnd(), 0, bodyY + leftH + splitW, outerX, std::max(40, bodyH - leftH - splitW), TRUE);
+                    deferMove(m_hTree, 0, bodyY, outerX, leftH);
+                    deferMove(m_preview.GetHwnd(), 0, bodyY + leftH + splitW, outerX, std::max(40, bodyH - leftH - splitW));
+                    if (hdwp) EndDeferWindowPos(hdwp);
                     ShowWindow(m_preview.GetHwnd(), SW_SHOW);
                 }
                 else
                 {
                     m_hSplitterRc = {};
-                    MoveWindow(m_hTree, 0, bodyY, outerX, bodyH, TRUE);
+                    deferMove(m_hTree, 0, bodyY, outerX, bodyH);
+                    deferMove(m_hList, outerX + splitW, bodyY, std::max(60, w - outerX - splitW), bodyH);
+                    if (hdwp) EndDeferWindowPos(hdwp);
                     ShowWindow(m_preview.GetHwnd(), SW_HIDE);
+                    InvalidateRect(m_hwnd, nullptr, FALSE);
+                    return;
                 }
 
-                MoveWindow(m_hList, outerX + splitW, bodyY, std::max(60, w - outerX - splitW), bodyH, TRUE);
+                MoveWindow(m_hList, outerX + splitW, bodyY, std::max(60, w - outerX - splitW), bodyH, FALSE);
                 InvalidateRect(m_hwnd, nullptr, FALSE);
             }
 
@@ -1173,7 +1188,7 @@ namespace smart7z::ui
                 }
 
                 SendMessageW(m_hTree, WM_SETREDRAW, TRUE, 0);
-                InvalidateRect(m_hTree, nullptr, TRUE);
+                InvalidateRect(m_hTree, nullptr, FALSE);
                 m_suppressTree = false;
             }
 
@@ -1189,7 +1204,7 @@ namespace smart7z::ui
                     ListView_SetItemCountEx(m_hList, 0, LVSICF_NOINVALIDATEALL);
                     SetWindowTextW(m_hTxtPath, L"");
                     SendMessageW(m_hList, WM_SETREDRAW, TRUE, 0);
-                    InvalidateRect(m_hList, nullptr, TRUE);
+                    InvalidateRect(m_hList, nullptr, FALSE);
                     return;
                 }
 
@@ -1238,7 +1253,7 @@ namespace smart7z::ui
 
                 ListView_SetItemCountEx(m_hList, static_cast<int>(m_visibleIndices.size()), LVSICF_NOINVALIDATEALL);
                 SendMessageW(m_hList, WM_SETREDRAW, TRUE, 0);
-                InvalidateRect(m_hList, nullptr, TRUE);
+                InvalidateRect(m_hList, nullptr, FALSE);
                 UpdateStatusBar();
             }
 
@@ -2027,77 +2042,84 @@ namespace smart7z::ui
                     }
                     break;
 
+                case WM_ERASEBKGND:
+                    return 1;
+
                 case WM_PAINT:
                 {
                     PAINTSTRUCT ps{};
-                    HDC hdc = BeginPaint(m_hwnd, &ps);
+                    HDC targetHdc = BeginPaint(m_hwnd, &ps);
                     RECT cr{};
                     GetClientRect(m_hwnd, &cr);
-                    const int tbH = ScalePx(44, m_dpi);
-                    const int navH = ScalePx(38, m_dpi);
-                    const int sbH = ScalePx(26, m_dpi);
+                    {
+                        DoubleBufferDC db(targetHdc, cr);
+                        HDC hdc = db.Get();
+                        const int tbH = ScalePx(44, m_dpi);
+                        const int navH = ScalePx(38, m_dpi);
+                        const int sbH = ScalePx(26, m_dpi);
 
-                    // 1. Top Toolbar (Surface) + separator groups
-                    RECT tbRc{ 0, 0, cr.right, tbH };
-                    FillRect(hdc, &tbRc, t.hBrSurface);
+                        // 1. Top Toolbar (Surface) + separator groups
+                        RECT tbRc{ 0, 0, cr.right, tbH };
+                        FillRect(hdc, &tbRc, t.hBrSurface);
 
-                    // 2. Nav bar (SurfaceAlt)
-                    RECT navRc{ 0, tbH, cr.right, tbH + navH };
-                    FillRect(hdc, &navRc, t.hBrSurfaceAlt);
+                        // 2. Nav bar (SurfaceAlt)
+                        RECT navRc{ 0, tbH, cr.right, tbH + navH };
+                        FillRect(hdc, &navRc, t.hBrSurfaceAlt);
 
-                    // 3. Body background (Border color acts as crisp splitter lines!)
-                    HBRUSH hBrBorder = CreateSolidBrush(t.border);
-                    RECT bodyRc{ 0, tbH + navH, cr.right, std::max<LONG>(static_cast<LONG>(tbH + navH), cr.bottom - sbH) };
-                    FillRect(hdc, &bodyRc, hBrBorder);
-                    DeleteObject(hBrBorder);
+                        // 3. Body background (Border color acts as crisp splitter lines!)
+                        HBRUSH hBrBorder = CreateSolidBrush(t.border);
+                        RECT bodyRc{ 0, tbH + navH, cr.right, std::max<LONG>(static_cast<LONG>(tbH + navH), cr.bottom - sbH) };
+                        FillRect(hdc, &bodyRc, hBrBorder);
+                        DeleteObject(hBrBorder);
 
-                    // 4. Flat 1px-bordered path & search boxes
-                    DrawFlatBorderFrame(hdc, m_pathFrameRc, t.surface, t.border);
-                    DrawFlatBorderFrame(hdc, m_searchFrameRc, t.surface, t.border);
+                        // 4. Flat 1px-bordered path & search boxes
+                        DrawFlatBorderFrame(hdc, m_pathFrameRc, t.surface, t.border);
+                        DrawFlatBorderFrame(hdc, m_searchFrameRc, t.surface, t.border);
 
-                    // 5. Fluent Dark/Light Status Bar
-                    RECT sbRc{ 0, std::max(0L, cr.bottom - sbH), cr.right, cr.bottom };
-                    FillRect(hdc, &sbRc, t.hBrSurfaceAlt);
+                        // 5. Fluent Dark/Light Status Bar
+                        RECT sbRc{ 0, std::max(0L, cr.bottom - sbH), cr.right, cr.bottom };
+                        FillRect(hdc, &sbRc, t.hBrSurfaceAlt);
 
-                    HPEN pen = CreatePen(PS_SOLID, 1, t.border);
-                    HGDIOBJ oldPen = SelectObject(hdc, pen);
-                    MoveToEx(hdc, 0, tbH - 1, nullptr); LineTo(hdc, cr.right, tbH - 1);
-                    MoveToEx(hdc, 0, tbH + navH - 1, nullptr); LineTo(hdc, cr.right, tbH + navH - 1);
-                    MoveToEx(hdc, 0, sbRc.top, nullptr); LineTo(hdc, cr.right, sbRc.top);
+                        HPEN pen = CreatePen(PS_SOLID, 1, t.border);
+                        HGDIOBJ oldPen = SelectObject(hdc, pen);
+                        MoveToEx(hdc, 0, tbH - 1, nullptr); LineTo(hdc, cr.right, tbH - 1);
+                        MoveToEx(hdc, 0, tbH + navH - 1, nullptr); LineTo(hdc, cr.right, tbH + navH - 1);
+                        MoveToEx(hdc, 0, sbRc.top, nullptr); LineTo(hdc, cr.right, sbRc.top);
 
-                    // Vertical toolbar group dividers
-                    const int sep1X = ScalePx(86, m_dpi);
-                    const int sep2X = ScalePx(254, m_dpi);
-                    const int sepTop = ScalePx(11, m_dpi);
-                    const int sepBot = ScalePx(33, m_dpi);
-                    MoveToEx(hdc, sep1X, sepTop, nullptr); LineTo(hdc, sep1X, sepBot);
-                    MoveToEx(hdc, sep2X, sepTop, nullptr); LineTo(hdc, sep2X, sepBot);
+                        // Vertical toolbar group dividers
+                        const int sep1X = ScalePx(86, m_dpi);
+                        const int sep2X = ScalePx(254, m_dpi);
+                        const int sepTop = ScalePx(11, m_dpi);
+                        const int sepBot = ScalePx(33, m_dpi);
+                        MoveToEx(hdc, sep1X, sepTop, nullptr); LineTo(hdc, sep1X, sepBot);
+                        MoveToEx(hdc, sep2X, sepTop, nullptr); LineTo(hdc, sep2X, sepBot);
 
-                    // Status bar text & dividers
-                    HGDIOBJ oldFont = SelectObject(hdc, m_hFontSmall);
-                    SetBkMode(hdc, TRANSPARENT);
-                    const int padX = ScalePx(10, m_dpi);
-                    const int encW = ScalePx(96, m_dpi);
-                    const int selW = ScalePx(90, m_dpi);
+                        // Status bar text & dividers
+                        HGDIOBJ oldFont = SelectObject(hdc, m_hFontSmall);
+                        SetBkMode(hdc, TRANSPARENT);
+                        const int padX = ScalePx(10, m_dpi);
+                        const int encW = ScalePx(96, m_dpi);
+                        const int selW = ScalePx(90, m_dpi);
 
-                    RECT rEnc{ std::max(0L, cr.right - padX - encW), sbRc.top + 1, cr.right - padX, sbRc.bottom };
-                    RECT rSel{ std::max(0L, rEnc.left - ScalePx(12, m_dpi) - selW), sbRc.top + 1, rEnc.left - ScalePx(12, m_dpi), sbRc.bottom };
-                    RECT rLeft{ padX, sbRc.top + 1, std::max(padX + 40L, rSel.left - ScalePx(12, m_dpi)), sbRc.bottom };
+                        RECT rEnc{ std::max(0L, cr.right - padX - encW), sbRc.top + 1, cr.right - padX, sbRc.bottom };
+                        RECT rSel{ std::max(0L, rEnc.left - ScalePx(12, m_dpi) - selW), sbRc.top + 1, rEnc.left - ScalePx(12, m_dpi), sbRc.bottom };
+                        RECT rLeft{ padX, sbRc.top + 1, std::max(padX + 40L, rSel.left - ScalePx(12, m_dpi)), sbRc.bottom };
 
-                    SetTextColor(hdc, t.textSecondary);
-                    DrawTextW(hdc, m_statusLeft.c_str(), -1, &rLeft, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-                    DrawTextW(hdc, m_statusSelection.c_str(), -1, &rSel, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-                    SetTextColor(hdc, t.accent);
-                    DrawTextW(hdc, m_statusEncoding.c_str(), -1, &rEnc, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+                        SetTextColor(hdc, t.textSecondary);
+                        DrawTextW(hdc, m_statusLeft.c_str(), -1, &rLeft, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                        DrawTextW(hdc, m_statusSelection.c_str(), -1, &rSel, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                        SetTextColor(hdc, t.accent);
+                        DrawTextW(hdc, m_statusEncoding.c_str(), -1, &rEnc, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
 
-                    MoveToEx(hdc, rSel.left - ScalePx(6, m_dpi), sbRc.top + ScalePx(6, m_dpi), nullptr);
-                    LineTo(hdc, rSel.left - ScalePx(6, m_dpi), sbRc.bottom - ScalePx(6, m_dpi));
-                    MoveToEx(hdc, rEnc.left - ScalePx(6, m_dpi), sbRc.top + ScalePx(6, m_dpi), nullptr);
-                    LineTo(hdc, rEnc.left - ScalePx(6, m_dpi), sbRc.bottom - ScalePx(6, m_dpi));
+                        MoveToEx(hdc, rSel.left - ScalePx(6, m_dpi), sbRc.top + ScalePx(6, m_dpi), nullptr);
+                        LineTo(hdc, rSel.left - ScalePx(6, m_dpi), sbRc.bottom - ScalePx(6, m_dpi));
+                        MoveToEx(hdc, rEnc.left - ScalePx(6, m_dpi), sbRc.top + ScalePx(6, m_dpi), nullptr);
+                        LineTo(hdc, rEnc.left - ScalePx(6, m_dpi), sbRc.bottom - ScalePx(6, m_dpi));
 
-                    SelectObject(hdc, oldFont);
-                    SelectObject(hdc, oldPen);
-                    DeleteObject(pen);
+                        SelectObject(hdc, oldFont);
+                        SelectObject(hdc, oldPen);
+                        DeleteObject(pen);
+                    }
                     EndPaint(m_hwnd, &ps);
                     return 0;
                 }

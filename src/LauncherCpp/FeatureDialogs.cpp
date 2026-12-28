@@ -168,7 +168,7 @@ namespace smart7z::ui
             ShowWindow(st->hCmbZipEnc, isZip ? SW_SHOW : SW_HIDE);
             ShowWindow(st->hChkEncNames, is7z ? SW_SHOW : SW_HIDE);
             ShowWindow(st->hLblTarNotice, supportsPwd ? SW_HIDE : SW_SHOW);
-            InvalidateRect(hwnd, &st->encCardRc, TRUE);
+            InvalidateRect(hwnd, &st->encCardRc, FALSE);
         }
 
         void AddCreateSources(CreateState* st, const std::vector<std::wstring>& paths)
@@ -360,35 +360,41 @@ namespace smart7z::ui
                 }
                 return 0;
 
+            case WM_ERASEBKGND:
+                return 1;
+
             case WM_PAINT:
                 if (st)
                 {
                     PAINTSTRUCT ps{};
-                    HDC hdc = BeginPaint(hwnd, &ps);
+                    HDC targetHdc = BeginPaint(hwnd, &ps);
                     RECT cr{};
                     GetClientRect(hwnd, &cr);
-                    FillRect(hdc, &cr, t.hBrSurface);
+                    {
+                        DoubleBufferDC db(targetHdc, cr);
+                        HDC hdc = db.Get();
+                        FillRect(hdc, &cr, t.hBrSurface);
 
-                    // Encryption card
-                    DrawFlatBorderFrame(hdc, st->encCardRc, t.sidebarBg, t.border);
-                    if (st->hLblTarNotice && IsWindowVisible(st->hLblTarNotice))
-                        DrawFlatBorderFrame(hdc, st->tarBannerRc, t.warningBg, t.warningBorder);
+                        // Encryption card
+                        DrawFlatBorderFrame(hdc, st->encCardRc, t.sidebarBg, t.border);
+                        if (st->hLblTarNotice && IsWindowVisible(st->hLblTarNotice))
+                            DrawFlatBorderFrame(hdc, st->tarBannerRc, t.warningBg, t.warningBorder);
 
-                    // Flat 1px input borders
-                    DrawFrameAround(hdc, hwnd, st->hLst, t.sidebarBg, t.border, 1, 1);
-                    DrawFrameAround(hdc, hwnd, st->hTxtOut, t.surfaceAlt, t.border, ScalePx(4, st->dpi), ScalePx(3, st->dpi));
-                    DrawFrameAround(hdc, hwnd, st->hTxtPwd, t.surface, t.border, ScalePx(4, st->dpi), ScalePx(3, st->dpi));
-                    DrawFrameAround(hdc, hwnd, st->hTxtConfirm, t.surface, t.border, ScalePx(4, st->dpi), ScalePx(3, st->dpi));
+                        // Flat 1px input borders
+                        DrawFrameAround(hdc, hwnd, st->hLst, t.sidebarBg, t.border, 1, 1);
+                        DrawFrameAround(hdc, hwnd, st->hTxtOut, t.surfaceAlt, t.border, ScalePx(4, st->dpi), ScalePx(3, st->dpi));
+                        DrawFrameAround(hdc, hwnd, st->hTxtPwd, t.surface, t.border, ScalePx(4, st->dpi), ScalePx(3, st->dpi));
+                        DrawFrameAround(hdc, hwnd, st->hTxtConfirm, t.surface, t.border, ScalePx(4, st->dpi), ScalePx(3, st->dpi));
 
-                    // Footer bar
-                    FillRect(hdc, &st->footerRc, t.hBrSurfaceAlt);
-                    HPEN pen = CreatePen(PS_SOLID, 1, t.border);
-                    HGDIOBJ oldPen = SelectObject(hdc, pen);
-                    MoveToEx(hdc, 0, st->footerRc.top, nullptr);
-                    LineTo(hdc, cr.right, st->footerRc.top);
-                    SelectObject(hdc, oldPen);
-                    DeleteObject(pen);
-
+                        // Footer bar
+                        FillRect(hdc, &st->footerRc, t.hBrSurfaceAlt);
+                        HPEN pen = CreatePen(PS_SOLID, 1, t.border);
+                        HGDIOBJ oldPen = SelectObject(hdc, pen);
+                        MoveToEx(hdc, 0, st->footerRc.top, nullptr);
+                        LineTo(hdc, cr.right, st->footerRc.top);
+                        SelectObject(hdc, oldPen);
+                        DeleteObject(pen);
+                    }
                     EndPaint(hwnd, &ps);
                     return 0;
                 }
@@ -507,7 +513,7 @@ namespace smart7z::ui
                         SetWindowTextW(st->hBtnTogglePwd, st->showPwd ? L"隱藏" : L"顯示");
                         ShowWindow(st->hLblConfirm, st->showPwd ? SW_HIDE : SW_SHOW);
                         ShowWindow(st->hTxtConfirm, st->showPwd ? SW_HIDE : SW_SHOW);
-                        InvalidateRect(hwnd, &st->encCardRc, TRUE);
+                        InvalidateRect(hwnd, &st->encCardRc, FALSE);
                     }
                     else if (id == IDOK) ExecuteCreateArchive(hwnd, st);
                     else if (id == IDCANCEL) { st->closed = true; DestroyWindow(hwnd); }
@@ -567,23 +573,29 @@ namespace smart7z::ui
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(st));
                 ApplyModernTitleBar(hwnd);
                 return 0;
+            case WM_ERASEBKGND:
+                return 1;
             case WM_PAINT:
                 if (st)
                 {
                     PAINTSTRUCT ps{};
-                    HDC hdc = BeginPaint(hwnd, &ps);
+                    HDC targetHdc = BeginPaint(hwnd, &ps);
                     RECT cr{};
                     GetClientRect(hwnd, &cr);
-                    FillRect(hdc, &cr, t.hBrSurface);
-                    DrawFrameAround(hdc, hwnd, st->hLst, t.sidebarBg, t.border, 1, 1);
-                    DrawFrameAround(hdc, hwnd, st->hEdit, t.surfaceAlt, t.border, ScalePx(4, st->dpi), ScalePx(3, st->dpi));
-                    FillRect(hdc, &st->footerRc, t.hBrSurfaceAlt);
-                    HPEN pen = CreatePen(PS_SOLID, 1, t.border);
-                    HGDIOBJ oldPen = SelectObject(hdc, pen);
-                    MoveToEx(hdc, 0, st->footerRc.top, nullptr);
-                    LineTo(hdc, cr.right, st->footerRc.top);
-                    SelectObject(hdc, oldPen);
-                    DeleteObject(pen);
+                    {
+                        DoubleBufferDC db(targetHdc, cr);
+                        HDC hdc = db.Get();
+                        FillRect(hdc, &cr, t.hBrSurface);
+                        DrawFrameAround(hdc, hwnd, st->hLst, t.sidebarBg, t.border, 1, 1);
+                        DrawFrameAround(hdc, hwnd, st->hEdit, t.surfaceAlt, t.border, ScalePx(4, st->dpi), ScalePx(3, st->dpi));
+                        FillRect(hdc, &st->footerRc, t.hBrSurfaceAlt);
+                        HPEN pen = CreatePen(PS_SOLID, 1, t.border);
+                        HGDIOBJ oldPen = SelectObject(hdc, pen);
+                        MoveToEx(hdc, 0, st->footerRc.top, nullptr);
+                        LineTo(hdc, cr.right, st->footerRc.top);
+                        SelectObject(hdc, oldPen);
+                        DeleteObject(pen);
+                    }
                     EndPaint(hwnd, &ps);
                     return 0;
                 }
@@ -691,27 +703,32 @@ namespace smart7z::ui
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(st));
                 ApplyModernTitleBar(hwnd);
                 return 0;
+            case WM_ERASEBKGND:
+                return 1;
             case WM_PAINT:
                 if (st)
                 {
                     PAINTSTRUCT ps{};
-                    HDC hdc = BeginPaint(hwnd, &ps);
+                    HDC targetHdc = BeginPaint(hwnd, &ps);
                     RECT cr{};
                     GetClientRect(hwnd, &cr);
-                    FillRect(hdc, &cr, t.hBrSurface);
+                    {
+                        DoubleBufferDC db(targetHdc, cr);
+                        HDC hdc = db.Get();
+                        FillRect(hdc, &cr, t.hBrSurface);
 
-                    DrawFlatBorderFrame(hdc, st->extCardRc, t.sidebarBg, t.border);
-                    DrawFlatBorderFrame(hdc, st->noteBannerRc, t.accentSoft, t.border);
-                    DrawFlatBorderFrame(hdc, st->win11CardRc, t.sidebarBg, t.border);
+                        DrawFlatBorderFrame(hdc, st->extCardRc, t.sidebarBg, t.border);
+                        DrawFlatBorderFrame(hdc, st->noteBannerRc, t.accentSoft, t.border);
+                        DrawFlatBorderFrame(hdc, st->win11CardRc, t.sidebarBg, t.border);
 
-                    FillRect(hdc, &st->footerRc, t.hBrSurfaceAlt);
-                    HPEN pen = CreatePen(PS_SOLID, 1, t.border);
-                    HGDIOBJ oldPen = SelectObject(hdc, pen);
-                    MoveToEx(hdc, 0, st->footerRc.top, nullptr);
-                    LineTo(hdc, cr.right, st->footerRc.top);
-                    SelectObject(hdc, oldPen);
-                    DeleteObject(pen);
-
+                        FillRect(hdc, &st->footerRc, t.hBrSurfaceAlt);
+                        HPEN pen = CreatePen(PS_SOLID, 1, t.border);
+                        HGDIOBJ oldPen = SelectObject(hdc, pen);
+                        MoveToEx(hdc, 0, st->footerRc.top, nullptr);
+                        LineTo(hdc, cr.right, st->footerRc.top);
+                        SelectObject(hdc, oldPen);
+                        DeleteObject(pen);
+                    }
                     EndPaint(hwnd, &ps);
                     return 0;
                 }
@@ -788,22 +805,22 @@ namespace smart7z::ui
                     else if (id == 404)
                     {
                         SetWindowTextW(st->hLblWin11, L"狀態：正在註冊 Windows 11 右鍵選單，請稍候...");
-                        InvalidateRect(hwnd, &st->win11CardRc, TRUE);
+                        InvalidateRect(hwnd, &st->win11CardRc, FALSE);
                         UpdateWindow(hwnd);
                         FileAssoc::InstallWin11ContextMenuInteractive(hwnd);
                         st->win11Registered = FileAssoc::IsWin11ContextMenuRegistered();
                         SetWindowTextW(st->hLblWin11, st->win11Registered ? L"狀態：已註冊（Smart7z 原生右鍵選單）" : L"狀態：尚未註冊");
-                        InvalidateRect(hwnd, &st->win11CardRc, TRUE);
+                        InvalidateRect(hwnd, &st->win11CardRc, FALSE);
                     }
                     else if (id == 405)
                     {
                         SetWindowTextW(st->hLblWin11, L"狀態：正在移除 Windows 11 右鍵選單，請稍候...");
-                        InvalidateRect(hwnd, &st->win11CardRc, TRUE);
+                        InvalidateRect(hwnd, &st->win11CardRc, FALSE);
                         UpdateWindow(hwnd);
                         FileAssoc::UninstallWin11ContextMenuInteractive(hwnd);
                         st->win11Registered = FileAssoc::IsWin11ContextMenuRegistered();
                         SetWindowTextW(st->hLblWin11, st->win11Registered ? L"狀態：已註冊（Smart7z 原生右鍵選單）" : L"狀態：尚未註冊");
-                        InvalidateRect(hwnd, &st->win11CardRc, TRUE);
+                        InvalidateRect(hwnd, &st->win11CardRc, FALSE);
                     }
                     else if (id == 406)
                     {
