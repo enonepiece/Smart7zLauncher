@@ -89,9 +89,34 @@ try {
         }
     }
 
+    # Deploy Assets into dist\Assets\ (ExternalLocation) so Start Menu / Search resolves icons
+    $DistAssetsDir = Join-Path $DistDir 'Assets'
+    New-Item -ItemType Directory -Path $DistAssetsDir -Force | Out-Null
+    Copy-Item -Path (Join-Path $PackagingDir 'Assets\*.png') -Destination $DistAssetsDir -Force
+
+    # Stage packaging files into temp folder and generate resources.pri via makepri.exe
+    $StageDir = Join-Path $env:TEMP 'Smart7zSparseStage'
+    if (Test-Path $StageDir) { Remove-Item -Path $StageDir -Recurse -Force }
+    New-Item -ItemType Directory -Path (Join-Path $StageDir 'Assets') -Force | Out-Null
+    Copy-Item -Path (Join-Path $PackagingDir 'AppxManifest.xml') -Destination $StageDir -Force
+    Copy-Item -Path (Join-Path $PackagingDir 'Assets\*.png') -Destination (Join-Path $StageDir 'Assets') -Force
+
+    $MakePri = Join-Path (Split-Path $ValidSdk.MakeAppx) 'makepri.exe'
+    if (Test-Path $MakePri) {
+        Write-Host '  Generating resources.pri via makepri.exe...' -ForegroundColor Yellow
+        $PriCfg = Join-Path $env:TEMP 'Smart7zPriConfig.xml'
+        & $MakePri createconfig /cf $PriCfg /dq zh-TW /o | Out-Null
+        $outPri = & $MakePri new /pr $StageDir /cf $PriCfg /mn (Join-Path $StageDir 'AppxManifest.xml') /of (Join-Path $StageDir 'resources.pri') /o 2>&1
+        Remove-Item $PriCfg -Force -ErrorAction SilentlyContinue
+        if ($LASTEXITCODE -ne 0) {
+            throw ("makepri.exe failed with exit code ${LASTEXITCODE}: " + ($outPri -join "`n"))
+        }
+    }
+
     # Pack Sparse MSIX
     Write-Host '[3/5] Packing Sparse Package MSIX...' -ForegroundColor Yellow
-    & $ValidSdk.MakeAppx pack /d $PackagingDir /p $MsixPath /nv /o
+    & $ValidSdk.MakeAppx pack /d $StageDir /p $MsixPath /nv /o
+    Remove-Item -Path $StageDir -Recurse -Force -ErrorAction SilentlyContinue
     if ($LASTEXITCODE -ne 0) {
         throw "makeappx.exe failed with exit code $LASTEXITCODE."
     }

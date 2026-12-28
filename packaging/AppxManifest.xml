@@ -12,7 +12,7 @@
   <Identity
     Name="Smart7zLauncher.ShellExt"
     Publisher="CN=Smart7zLauncherDev"
-    Version="1.0.0.0"
+    Version="2.0.2.0"
     ProcessorArchitecture="x64" />
 
   <Properties>
@@ -40,7 +40,7 @@
       <uap:VisualElements
         DisplayName="Smart7zLauncher"
         Description="Windows 11 智慧解壓縮啟動器（自動判斷單一資料夾與舊版 ZIP 編碼修正）"
-        BackgroundColor="#1E6FD9"
+        BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">
       </uap:VisualElements>

@@ -35,10 +35,14 @@ if (Test-Path $StagingRoot) {
 }
 New-Item -ItemType Directory -Path $StagingDir -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $StagingDir "integration") -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $StagingDir "Assets") -Force | Out-Null
 
 $requiredFiles = @(
     @{ Src = (Join-Path $DistDir "Smart7zLauncher.exe"); Dst = (Join-Path $StagingDir "Smart7zLauncher.exe") },
     @{ Src = (Join-Path $DistDir "Smart7zShellExt.dll"); Dst = (Join-Path $StagingDir "Smart7zShellExt.dll") },
+    @{ Src = (Join-Path $Root "packaging\Assets\StoreLogo.png"); Dst = (Join-Path $StagingDir "Assets\StoreLogo.png") },
+    @{ Src = (Join-Path $Root "packaging\Assets\Square44x44Logo.png"); Dst = (Join-Path $StagingDir "Assets\Square44x44Logo.png") },
+    @{ Src = (Join-Path $Root "packaging\Assets\Square150x150Logo.png"); Dst = (Join-Path $StagingDir "Assets\Square150x150Logo.png") },
     @{ Src = (Join-Path $Root "README.md"); Dst = (Join-Path $StagingDir "README.md") },
     @{ Src = (Join-Path $Root "LICENSE"); Dst = (Join-Path $StagingDir "LICENSE") },
     @{ Src = (Join-Path $Root "integration\register_classic_menu.reg"); Dst = (Join-Path $StagingDir "integration\register_classic_menu.reg") },

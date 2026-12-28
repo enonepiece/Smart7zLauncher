@@ -563,6 +563,16 @@ namespace smart7z
             return false;
         }
 
+        // Also deploy Assets next to Smart7zLauncher.exe (ExternalLocation) so Start Menu / Search can resolve icons
+        const std::wstring distAssetsDir = distDir + L"\\Assets";
+        fs::create_directories(distAssetsDir, ec);
+        if (!ec)
+        {
+            ExtractRcDataToFile(302, distAssetsDir + L"\\StoreLogo.png");
+            ExtractRcDataToFile(303, distAssetsDir + L"\\Square44x44Logo.png");
+            ExtractRcDataToFile(304, distAssetsDir + L"\\Square150x150Logo.png");
+        }
+
         const std::wstring msixPath = std::wstring(tempDir) + L"Smart7zSparse.msix";
         const std::wstring sDir = EscapePsSingleQuoted(stageDir);
         const std::wstring mPath = EscapePsSingleQuoted(msixPath);
@@ -603,6 +613,16 @@ namespace smart7z
             L"        Import-Certificate -FilePath $TempCer -CertStoreLocation 'Cert:\\LocalMachine\\TrustedPeople' | Out-Null\n"
             L"    } finally {\n"
             L"        Remove-Item -Path $TempCer -Force -ErrorAction SilentlyContinue\n"
+            L"    }\n"
+            L"}\n"
+            L"$MakePri = Join-Path (Split-Path $ValidSdk.MakeAppx) 'makepri.exe'\n"
+            L"if (Test-Path $MakePri) {\n"
+            L"    $priCfg = Join-Path $env:TEMP 'Smart7zPriConfig.xml'\n"
+            L"    & $MakePri createconfig /cf $priCfg /dq zh-TW /o | Out-Null\n"
+            L"    $outPri = & $MakePri new /pr '" + sDir + L"' /cf $priCfg /mn '" + sDir + L"\\AppxManifest.xml' /of '" + sDir + L"\\resources.pri' /o 2>&1\n"
+            L"    Remove-Item $priCfg -Force -ErrorAction SilentlyContinue\n"
+            L"    if ($LASTEXITCODE -ne 0) {\n"
+            L"        throw ('makepri.exe 建立資源索引失敗：' + ($outPri -join \"`n\"))\n"
             L"    }\n"
             L"}\n"
             L"$outPack = & $ValidSdk.MakeAppx pack /d '" + sDir + L"' /p '" + mPath + L"' /nv /o 2>&1\n"
