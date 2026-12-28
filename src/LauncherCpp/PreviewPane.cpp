@@ -223,13 +223,15 @@ namespace smart7z::ui
             0, 0, 100, S(24), m_hwnd, nullptr, nullptr, nullptr);
         SendMessageW(m_hLblTitle, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFontBold), TRUE);
 
-        m_hBtnCopy = CreateWindowExW(0, L"BUTTON", L"複製", WS_CHILD | BS_OWNERDRAW,
-            0, 0, S(48), S(24), m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdBtnCopy)), nullptr, nullptr);
-        SendMessageW(m_hBtnCopy, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFontSmall), TRUE);
+        m_hBtnCopy = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | BS_OWNERDRAW,
+            0, 0, S(28), S(28), m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdBtnCopy)), nullptr, nullptr);
+        SubclassHoverButton(m_hBtnCopy);
+        CreateTooltipForControl(m_hwnd, m_hBtnCopy, L"複製預覽文字");
 
-        m_hBtnExternal = CreateWindowExW(0, L"BUTTON", L"開啟", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-            0, 0, S(48), S(24), m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdBtnExternal)), nullptr, nullptr);
-        SendMessageW(m_hBtnExternal, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFontSmall), TRUE);
+        m_hBtnExternal = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+            0, 0, S(28), S(28), m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdBtnExternal)), nullptr, nullptr);
+        SubclassHoverButton(m_hBtnExternal);
+        CreateTooltipForControl(m_hwnd, m_hBtnExternal, L"以外部程式開啟");
         EnableWindow(m_hBtnExternal, FALSE);
 
         m_hLblCardTitle = CreateWindowExW(0, L"STATIC", L"即時預覽", WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX,
@@ -243,6 +245,7 @@ namespace smart7z::ui
         m_hBtnCardAction = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | BS_OWNERDRAW,
             0, 0, S(104), S(30), m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdBtnCardAction)), nullptr, nullptr);
         SendMessageW(m_hBtnCardAction, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFontBold), TRUE);
+        SubclassHoverButton(m_hBtnCardAction);
 
         m_hLblFooter = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_LEFT | SS_ENDELLIPSIS | SS_NOPREFIX,
             0, 0, 100, S(20), m_hwnd, nullptr, nullptr, nullptr);
@@ -316,26 +319,27 @@ namespace smart7z::ui
         const int h = cr.bottom - cr.top;
         auto S = [this](int v) { return ScalePx(v, m_dpi); };
 
-        const int hdrH = S(34);
-        const int ftrH = S(24);
-        const int pad = S(8);
-        const int btnW = S(46);
-        const int btnH = S(24);
+        const int hdrH = S(38);
+        const int ftrH = S(26);
+        const int pad = S(10);
+        const int btnSz = S(26);
 
-        MoveWindow(m_hBtnExternal, std::max(0, w - pad - btnW), (hdrH - btnH) / 2, btnW, btnH, TRUE);
-        MoveWindow(m_hBtnCopy, std::max(0, w - pad - btnW * 2 - S(4)), (hdrH - btnH) / 2, btnW, btnH, TRUE);
-        MoveWindow(m_hLblTitle, pad, (hdrH - S(20)) / 2, std::max(20, w - pad * 2 - btnW * 2 - S(12)), S(20), TRUE);
+        MoveWindow(m_hBtnExternal, std::max(0, w - S(8) - btnSz), (hdrH - btnSz) / 2, btnSz, btnSz, TRUE);
+        MoveWindow(m_hBtnCopy, std::max(0, w - S(8) - btnSz * 2 - S(4)), (hdrH - btnSz) / 2, btnSz, btnSz, TRUE);
+        MoveWindow(m_hLblTitle, pad + S(24), (hdrH - S(20)) / 2, std::max(20, w - pad - S(24) - btnSz * 2 - S(20)), S(20), TRUE);
 
-        const int contentY = hdrH + S(4);
-        const int contentH = std::max(10, h - hdrH - ftrH - S(8));
-        MoveWindow(m_hLblCardTitle, pad + S(4), contentY + S(8), std::max(20, w - pad * 2 - S(8)), S(22), TRUE);
-        MoveWindow(m_hLblCardBody, pad + S(4), contentY + S(34), std::max(20, w - pad * 2 - S(8)), std::max(20, contentH - S(84)), TRUE);
-        MoveWindow(m_hBtnCardAction, pad + S(4), std::max(contentY + S(40), contentY + contentH - S(42)), S(112), S(30), TRUE);
+        const int outerPad = S(6);
+        const int contentY = hdrH + outerPad;
+        const int contentH = std::max(10, h - hdrH - ftrH - outerPad * 2);
+        const int cardPad = S(14);
+        MoveWindow(m_hLblCardTitle, outerPad + cardPad, contentY + cardPad, std::max(20, w - outerPad * 2 - cardPad * 2), S(22), TRUE);
+        MoveWindow(m_hLblCardBody, outerPad + cardPad, contentY + cardPad + S(28), std::max(20, w - outerPad * 2 - cardPad * 2), std::max(20, contentH - cardPad * 2 - S(68)), TRUE);
+        MoveWindow(m_hBtnCardAction, outerPad + cardPad, std::max(contentY + cardPad + S(32), contentY + contentH - cardPad - S(30)), S(112), S(30), TRUE);
 
         if (m_hRichEdit)
-            MoveWindow(m_hRichEdit, pad, contentY, std::max(10, w - pad * 2), contentH, TRUE);
+            MoveWindow(m_hRichEdit, outerPad + 1, contentY + 1, std::max(10, w - outerPad * 2 - 2), std::max(10, contentH - 2), TRUE);
 
-        MoveWindow(m_hLblFooter, pad, std::max(0, h - ftrH + S(2)), std::max(20, w - pad * 2), ftrH - S(4), TRUE);
+        MoveWindow(m_hLblFooter, pad, std::max(0, h - ftrH + S(4)), std::max(20, w - pad * 2), ftrH - S(6), TRUE);
     }
 
     void PreviewPane::ClearImage()
@@ -603,16 +607,31 @@ namespace smart7z::ui
             return 0;
 
         case WM_CTLCOLORSTATIC:
-            SetBkMode(reinterpret_cast<HDC>(wParam), TRANSPARENT);
-            SetTextColor(reinterpret_cast<HDC>(wParam),
-                (reinterpret_cast<HWND>(lParam) == m_hLblFooter || reinterpret_cast<HWND>(lParam) == m_hLblCardBody)
-                    ? t.textSecondary : t.textPrimary);
+        {
+            HDC hdc = reinterpret_cast<HDC>(wParam);
+            HWND hCtrl = reinterpret_cast<HWND>(lParam);
+            SetBkMode(hdc, TRANSPARENT);
+            if (hCtrl == m_hLblFooter)
+            {
+                SetTextColor(hdc, t.textSecondary);
+                return reinterpret_cast<LRESULT>(t.hBrSurfaceAlt);
+            }
+            if (hCtrl == m_hLblCardBody)
+                SetTextColor(hdc, t.textSecondary);
+            else
+                SetTextColor(hdc, t.textPrimary);
             return reinterpret_cast<LRESULT>(t.hBrSurface);
+        }
 
         case WM_DRAWITEM:
         {
             auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
-            DrawFlatButton(dis, dis->CtlID == kIdBtnCardAction);
+            if (dis->CtlID == kIdBtnCopy)
+                DrawFluentButton(dis, L"copy", false, true, false, m_dpi);
+            else if (dis->CtlID == kIdBtnExternal)
+                DrawFluentButton(dis, L"external", false, true, false, m_dpi);
+            else
+                DrawFluentButton(dis, nullptr, dis->CtlID == kIdBtnCardAction, false, false, m_dpi);
             return TRUE;
         }
 
@@ -696,11 +715,29 @@ namespace smart7z::ui
             HDC hdc = BeginPaint(m_hwnd, &ps);
             RECT cr{};
             GetClientRect(m_hwnd, &cr);
-            FillRect(hdc, &cr, t.hBrSurface);
+            const int hdrH = ScalePx(38, m_dpi);
+            const int ftrH = ScalePx(26, m_dpi);
+            const int outerPad = ScalePx(6, m_dpi);
 
-            // Header & footer separator lines
-            const int hdrH = ScalePx(34, m_dpi);
-            const int ftrH = ScalePx(24, m_dpi);
+            // Outer SidebarBg background
+            FillRect(hdc, &cr, t.hBrSidebar);
+
+            // Header strip (Surface) + preview icon
+            RECT hdrRc{ 0, 0, cr.right, hdrH };
+            FillRect(hdc, &hdrRc, t.hBrSurface);
+            const int icoSz = ScalePx(16, m_dpi);
+            DrawVectorIcon(hdc, L"preview", ScalePx(10, m_dpi), (hdrH - icoSz) / 2, icoSz, t.textPrimary);
+
+            // Footer strip (SurfaceAlt)
+            RECT ftrRc{ 0, cr.bottom - ftrH, cr.right, cr.bottom };
+            FillRect(hdc, &ftrRc, t.hBrSurfaceAlt);
+
+            // Inner 1px-bordered Surface card
+            RECT cardRc{ outerPad, hdrH + outerPad, cr.right - outerPad, cr.bottom - ftrH - outerPad };
+            if (cardRc.right > cardRc.left && cardRc.bottom > cardRc.top)
+                DrawFlatBorderFrame(hdc, cardRc, t.surface, t.border);
+
+            // Separator lines
             HPEN pen = CreatePen(PS_SOLID, 1, t.border);
             HGDIOBJ oldPen = SelectObject(hdc, pen);
             MoveToEx(hdc, 0, hdrH, nullptr);
@@ -712,7 +749,7 @@ namespace smart7z::ui
 
             if (m_showImage && m_hBitmap && m_imgW > 0 && m_imgH > 0)
             {
-                const int pad = ScalePx(8, m_dpi);
+                const int pad = outerPad + ScalePx(6, m_dpi);
                 const int areaX = pad;
                 const int areaY = hdrH + pad;
                 const int areaW = std::max(1, static_cast<int>(cr.right - pad * 2));

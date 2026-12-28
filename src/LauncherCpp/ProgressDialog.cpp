@@ -337,7 +337,7 @@ namespace smart7z::ui
                 auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
                 if (dis->CtlID == kIdPause || dis->CtlID == kIdCancel)
                 {
-                    DrawFlatButton(dis, false);
+                    DrawFluentButton(dis, nullptr, false, false, false, GetDpiScaleForWindow(hwnd));
                     return TRUE;
                 }
                 break;

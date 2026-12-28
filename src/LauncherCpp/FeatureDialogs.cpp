@@ -21,6 +21,23 @@ namespace smart7z::ui
 {
     namespace
     {
+        constexpr const wchar_t* kChkProp = L"S7Z_CHK";
+
+        bool GetChkState(HWND h) { return h && GetPropW(h, kChkProp) != nullptr; }
+        void SetChkState(HWND h, bool checked)
+        {
+            if (!h) return;
+            if (checked) SetPropW(h, kChkProp, reinterpret_cast<HANDLE>(1));
+            else RemovePropW(h, kChkProp);
+            InvalidateRect(h, nullptr, FALSE);
+        }
+        bool ToggleChkState(HWND h)
+        {
+            bool next = !GetChkState(h);
+            SetChkState(h, next);
+            return next;
+        }
+
         std::wstring WriteTempListFile(const std::vector<std::wstring>& paths)
         {
             wchar_t tempDir[MAX_PATH]{};
@@ -34,7 +51,6 @@ namespace smart7z::ui
                 utf8.append(WideToUtf8(TrimTrailingSlashes(p)));
                 utf8.append("\r\n");
             }
-
             HANDLE h = CreateFileW(tempFile, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
             if (h != INVALID_HANDLE_VALUE)
             {
@@ -86,6 +102,16 @@ namespace smart7z::ui
             return result;
         }
 
+        void DrawFrameAround(HDC hdc, HWND hwnd, HWND hChild, COLORREF fill, COLORREF border, int padX = 1, int padY = 1)
+        {
+            if (!hChild || !IsWindowVisible(hChild)) return;
+            RECT rc{};
+            GetWindowRect(hChild, &rc);
+            MapWindowPoints(nullptr, hwnd, reinterpret_cast<LPPOINT>(&rc), 2);
+            InflateRect(&rc, padX, padY);
+            DrawFlatBorderFrame(hdc, rc, fill, border);
+        }
+
         // ==================== Create Archive Dialog ====================
         struct CreateState
         {
@@ -95,12 +121,18 @@ namespace smart7z::ui
             std::wstring createdPath;
             bool closed = false;
             bool showPwd = false;
+            float dpi = 1.0f;
+            RECT encCardRc{};
+            RECT tarBannerRc{};
+            RECT footerRc{};
 
             HWND hLst = nullptr;
             HWND hTxtOut = nullptr;
             HWND hCmbFmt = nullptr;
             HWND hCmbLvl = nullptr;
             HWND hCmbVol = nullptr;
+            HWND hLblEncTitle = nullptr;
+            HWND hLblPwd = nullptr;
             HWND hTxtPwd = nullptr;
             HWND hBtnTogglePwd = nullptr;
             HWND hLblConfirm = nullptr;
@@ -121,7 +153,7 @@ namespace smart7z::ui
         const int kLevels[] = { 0, 1, 5, 9 };
         const wchar_t* const kVolumes[] = { L"", L"-v10m", L"-v100m", L"-v700m", L"-v4092m" };
 
-        void UpdateCreateEncryptionUi(CreateState* st)
+        void UpdateCreateEncryptionUi(HWND hwnd, CreateState* st)
         {
             const int fmtIdx = static_cast<int>(SendMessageW(st->hCmbFmt, CB_GETCURSEL, 0, 0));
             const bool isZip = (fmtIdx == 0);
@@ -136,19 +168,17 @@ namespace smart7z::ui
             ShowWindow(st->hCmbZipEnc, isZip ? SW_SHOW : SW_HIDE);
             ShowWindow(st->hChkEncNames, is7z ? SW_SHOW : SW_HIDE);
             ShowWindow(st->hLblTarNotice, supportsPwd ? SW_HIDE : SW_SHOW);
+            InvalidateRect(hwnd, &st->encCardRc, TRUE);
         }
 
         void AddCreateSources(CreateState* st, const std::vector<std::wstring>& paths)
         {
             for (const auto& p : paths)
             {
-                if (!FileExistsW(p) && !DirectoryExistsW(p))
-                    continue;
+                if (!FileExistsW(p) && !DirectoryExistsW(p)) continue;
                 bool exists = false;
                 for (const auto& s : st->sources)
-                {
                     if (EqualsIgnoreCase(s, p)) { exists = true; break; }
-                }
                 if (!exists)
                 {
                     st->sources.push_back(p);
@@ -157,8 +187,7 @@ namespace smart7z::ui
             }
 
             EnableWindow(st->hChkSeparate, st->sources.size() >= 2);
-            if (st->sources.size() < 2)
-                SendMessageW(st->hChkSeparate, BM_SETCHECK, BST_UNCHECKED, 0);
+            if (st->sources.size() < 2) SetChkState(st->hChkSeparate, false);
 
             if (GetEditText(st->hTxtOut).empty() && !st->sources.empty())
             {
@@ -169,8 +198,7 @@ namespace smart7z::ui
                     : GetFileName(dir);
                 if (stem.empty()) stem = L"Archive";
                 const int fmtIdx = std::max(0, static_cast<int>(SendMessageW(st->hCmbFmt, CB_GETCURSEL, 0, 0)));
-                const std::wstring out = SevenZipEngine::GetUniqueArchivePath(dir, stem, kFormats[fmtIdx]);
-                SetWindowTextW(st->hTxtOut, out.c_str());
+                SetWindowTextW(st->hTxtOut, SevenZipEngine::GetUniqueArchivePath(dir, stem, kFormats[fmtIdx]).c_str());
             }
         }
 
@@ -229,7 +257,6 @@ namespace smart7z::ui
                 MessageBoxW(hwnd, L"請先加入至少一個檔案或資料夾。", L"提示", MB_OK | MB_ICONINFORMATION);
                 return;
             }
-
             const std::wstring outPath = GetEditText(st->hTxtOut);
             if (outPath.empty())
             {
@@ -241,21 +268,17 @@ namespace smart7z::ui
             const int lvlIdx = std::clamp(static_cast<int>(SendMessageW(st->hCmbLvl, CB_GETCURSEL, 0, 0)), 0, 3);
             const int volIdx = std::clamp(static_cast<int>(SendMessageW(st->hCmbVol, CB_GETCURSEL, 0, 0)), 0, 4);
             const int zipEncIdx = std::max(0, static_cast<int>(SendMessageW(st->hCmbZipEnc, CB_GETCURSEL, 0, 0)));
-            const bool encNames = SendMessageW(st->hChkEncNames, BM_GETCHECK, 0, 0) == BST_CHECKED;
-            const bool separate = SendMessageW(st->hChkSeparate, BM_GETCHECK, 0, 0) == BST_CHECKED;
-            const bool recycle = SendMessageW(st->hChkRecycle, BM_GETCHECK, 0, 0) == BST_CHECKED;
+            const bool encNames = GetChkState(st->hChkEncNames);
+            const bool separate = GetChkState(st->hChkSeparate);
+            const bool recycle = GetChkState(st->hChkRecycle);
 
             const std::wstring pwd = (fmtIdx == 0 || fmtIdx == 1) ? GetEditText(st->hTxtPwd) : L"";
-            if (!pwd.empty() && !st->showPwd)
+            if (!pwd.empty() && !st->showPwd && pwd != GetEditText(st->hTxtConfirm))
             {
-                if (pwd != GetEditText(st->hTxtConfirm))
-                {
-                    MessageBoxW(hwnd, L"兩次輸入的密碼不一致。", L"提示", MB_OK | MB_ICONWARNING);
-                    return;
-                }
+                MessageBoxW(hwnd, L"兩次輸入的密碼不一致。", L"提示", MB_OK | MB_ICONWARNING);
+                return;
             }
 
-            // Save preferences
             st->settings.lastCompressFormat = kFormats[fmtIdx];
             st->settings.lastCompressLevel = lvlIdx;
             st->settings.lastZipEncryption = zipEncIdx == 1 ? L"ZipCrypto" : L"AES256";
@@ -281,13 +304,10 @@ namespace smart7z::ui
                     opts.zipEncryptionMethod = zipEncIdx == 1 ? L"ZipCrypto" : L"AES256";
                     opts.encrypt7zFileNames = encNames;
                     opts.splitVolumeArg = kVolumes[volIdx];
-                    if (RunSingleCompression(hwnd, *st->info, opts))
-                        lastOut = opts.outputPath;
-                    else
-                        allOk = false;
+                    if (RunSingleCompression(hwnd, *st->info, opts)) lastOut = opts.outputPath;
+                    else allOk = false;
                 }
-                if (allOk && recycle)
-                    SevenZipEngine::MoveFilesToRecycleBin(st->sources);
+                if (allOk && recycle) SevenZipEngine::MoveFilesToRecycleBin(st->sources);
                 st->createdPath = lastOut;
             }
             else
@@ -301,10 +321,8 @@ namespace smart7z::ui
                 opts.zipEncryptionMethod = zipEncIdx == 1 ? L"ZipCrypto" : L"AES256";
                 opts.encrypt7zFileNames = encNames;
                 opts.splitVolumeArg = kVolumes[volIdx];
-                if (!RunSingleCompression(hwnd, *st->info, opts))
-                    return;
-                if (recycle)
-                    SevenZipEngine::MoveFilesToRecycleBin(st->sources);
+                if (!RunSingleCompression(hwnd, *st->info, opts)) return;
+                if (recycle) SevenZipEngine::MoveFilesToRecycleBin(st->sources);
                 st->createdPath = outPath;
             }
 
@@ -320,14 +338,12 @@ namespace smart7z::ui
             switch (msg)
             {
             case WM_CREATE:
-            {
-                auto* cs = reinterpret_cast<CREATESTRUCTW*>(lParam);
-                st = reinterpret_cast<CreateState*>(cs->lpCreateParams);
+                st = reinterpret_cast<CreateState*>(reinterpret_cast<CREATESTRUCTW*>(lParam)->lpCreateParams);
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(st));
                 ApplyModernTitleBar(hwnd);
                 DragAcceptFiles(hwnd, TRUE);
                 return 0;
-            }
+
             case WM_DROPFILES:
                 if (st)
                 {
@@ -337,40 +353,94 @@ namespace smart7z::ui
                     for (UINT i = 0; i < count; ++i)
                     {
                         wchar_t buf[MAX_PATH * 2]{};
-                        if (DragQueryFileW(hDrop, i, buf, MAX_PATH * 2) > 0)
-                            files.emplace_back(buf);
+                        if (DragQueryFileW(hDrop, i, buf, MAX_PATH * 2) > 0) files.emplace_back(buf);
                     }
                     DragFinish(hDrop);
                     AddCreateSources(st, files);
                 }
                 return 0;
+
+            case WM_PAINT:
+                if (st)
+                {
+                    PAINTSTRUCT ps{};
+                    HDC hdc = BeginPaint(hwnd, &ps);
+                    RECT cr{};
+                    GetClientRect(hwnd, &cr);
+                    FillRect(hdc, &cr, t.hBrSurface);
+
+                    // Encryption card
+                    DrawFlatBorderFrame(hdc, st->encCardRc, t.sidebarBg, t.border);
+                    if (st->hLblTarNotice && IsWindowVisible(st->hLblTarNotice))
+                        DrawFlatBorderFrame(hdc, st->tarBannerRc, t.warningBg, t.warningBorder);
+
+                    // Flat 1px input borders
+                    DrawFrameAround(hdc, hwnd, st->hLst, t.sidebarBg, t.border, 1, 1);
+                    DrawFrameAround(hdc, hwnd, st->hTxtOut, t.surfaceAlt, t.border, ScalePx(4, st->dpi), ScalePx(3, st->dpi));
+                    DrawFrameAround(hdc, hwnd, st->hTxtPwd, t.surface, t.border, ScalePx(4, st->dpi), ScalePx(3, st->dpi));
+                    DrawFrameAround(hdc, hwnd, st->hTxtConfirm, t.surface, t.border, ScalePx(4, st->dpi), ScalePx(3, st->dpi));
+
+                    // Footer bar
+                    FillRect(hdc, &st->footerRc, t.hBrSurfaceAlt);
+                    HPEN pen = CreatePen(PS_SOLID, 1, t.border);
+                    HGDIOBJ oldPen = SelectObject(hdc, pen);
+                    MoveToEx(hdc, 0, st->footerRc.top, nullptr);
+                    LineTo(hdc, cr.right, st->footerRc.top);
+                    SelectObject(hdc, oldPen);
+                    DeleteObject(pen);
+
+                    EndPaint(hwnd, &ps);
+                    return 0;
+                }
+                break;
+
             case WM_CTLCOLORSTATIC:
             {
                 HDC hdc = reinterpret_cast<HDC>(wParam);
+                HWND hCtrl = reinterpret_cast<HWND>(lParam);
                 SetBkMode(hdc, TRANSPARENT);
-                SetTextColor(hdc, (st && reinterpret_cast<HWND>(lParam) == st->hLblTarNotice) ? RGB(217, 119, 6) : t.textPrimary);
+                if (st && hCtrl == st->hLblTarNotice)
+                {
+                    SetTextColor(hdc, t.warningText);
+                    return reinterpret_cast<LRESULT>(t.hBrWarningBg);
+                }
+                SetTextColor(hdc, t.textPrimary);
+                if (st && (hCtrl == st->hLblEncTitle || hCtrl == st->hLblPwd || hCtrl == st->hLblConfirm || hCtrl == st->hLblZipEnc))
+                    return reinterpret_cast<LRESULT>(t.hBrSidebar);
                 return reinterpret_cast<LRESULT>(t.hBrSurface);
             }
+
             case WM_CTLCOLOREDIT:
+                SetBkColor(reinterpret_cast<HDC>(wParam), (st && (reinterpret_cast<HWND>(lParam) == st->hTxtPwd || reinterpret_cast<HWND>(lParam) == st->hTxtConfirm)) ? t.surface : t.surfaceAlt);
+                SetTextColor(reinterpret_cast<HDC>(wParam), t.textPrimary);
+                return reinterpret_cast<LRESULT>((st && (reinterpret_cast<HWND>(lParam) == st->hTxtPwd || reinterpret_cast<HWND>(lParam) == st->hTxtConfirm)) ? t.hBrSurface : t.hBrSurfaceAlt);
+
             case WM_CTLCOLORLISTBOX:
-            {
-                HDC hdc = reinterpret_cast<HDC>(wParam);
-                SetBkColor(hdc, t.surfaceAlt);
-                SetTextColor(hdc, t.textPrimary);
-                return reinterpret_cast<LRESULT>(t.hBrSurfaceAlt);
-            }
+                SetBkColor(reinterpret_cast<HDC>(wParam), t.sidebarBg);
+                SetTextColor(reinterpret_cast<HDC>(wParam), t.textPrimary);
+                return reinterpret_cast<LRESULT>(t.hBrSidebar);
+
             case WM_DRAWITEM:
             {
                 auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
-                DrawFlatButton(dis, dis->CtlID == IDOK);
+                if (st && (dis->hwndItem == st->hChkEncNames || dis->hwndItem == st->hChkSeparate || dis->hwndItem == st->hChkRecycle))
+                {
+                    DrawFluentCheckbox(dis, GetChkState(dis->hwndItem), st->dpi);
+                    return TRUE;
+                }
+                DrawFluentButton(dis, nullptr, dis->CtlID == IDOK, false, false, st ? st->dpi : 1.0f);
                 return TRUE;
             }
+
             case WM_COMMAND:
                 if (st)
                 {
                     const int id = LOWORD(wParam);
                     const int code = HIWORD(wParam);
-                    if (id == 201) // Add files
+                    if (id == 207) { ToggleChkState(st->hChkEncNames); return 0; }
+                    if (id == 208) { ToggleChkState(st->hChkSeparate); return 0; }
+                    if (id == 209) { ToggleChkState(st->hChkRecycle); return 0; }
+                    if (id == 201)
                     {
                         std::vector<wchar_t> buf(32768, L'\0');
                         OPENFILENAMEW ofn{};
@@ -384,29 +454,18 @@ namespace smart7z::ui
                         {
                             std::vector<std::wstring> files;
                             const wchar_t* p = buf.data();
-                            std::wstring dir(p);
-                            p += dir.size() + 1;
-                            if (*p == L'\0')
-                                files.push_back(dir);
-                            else
-                            {
-                                while (*p != L'\0')
-                                {
-                                    std::wstring name(p);
-                                    files.push_back(dir + L"\\" + name);
-                                    p += name.size() + 1;
-                                }
-                            }
+                            std::wstring dir(p); p += dir.size() + 1;
+                            if (*p == L'\0') files.push_back(dir);
+                            else { while (*p) { std::wstring n(p); files.push_back(dir + L"\\" + n); p += n.size() + 1; } }
                             AddCreateSources(st, files);
                         }
                     }
-                    else if (id == 202) // Add folder
+                    else if (id == 202)
                     {
-                        std::wstring folder = PickFolderModern(hwnd, L"選擇要壓縮的資料夾");
-                        if (!folder.empty())
-                            AddCreateSources(st, { folder });
+                        std::wstring f = PickFolderModern(hwnd, L"選擇要壓縮的資料夾");
+                        if (!f.empty()) AddCreateSources(st, { f });
                     }
-                    else if (id == 203) // Remove selected
+                    else if (id == 203)
                     {
                         const int sel = static_cast<int>(SendMessageW(st->hLst, LB_GETCURSEL, 0, 0));
                         if (sel >= 0 && sel < static_cast<int>(st->sources.size()))
@@ -416,7 +475,7 @@ namespace smart7z::ui
                             EnableWindow(st->hChkSeparate, st->sources.size() >= 2);
                         }
                     }
-                    else if (id == 204) // Browse output
+                    else if (id == 204)
                     {
                         wchar_t fileBuf[MAX_PATH * 2]{};
                         const std::wstring cur = GetEditText(st->hTxtOut);
@@ -428,12 +487,11 @@ namespace smart7z::ui
                         ofn.lpstrFile = fileBuf;
                         ofn.nMaxFile = MAX_PATH * 2;
                         ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
-                        if (GetSaveFileNameW(&ofn))
-                            SetWindowTextW(st->hTxtOut, fileBuf);
+                        if (GetSaveFileNameW(&ofn)) SetWindowTextW(st->hTxtOut, fileBuf);
                     }
                     else if (id == 205 && code == CBN_SELCHANGE)
                     {
-                        UpdateCreateEncryptionUi(st);
+                        UpdateCreateEncryptionUi(hwnd, st);
                         const std::wstring cur = GetEditText(st->hTxtOut);
                         if (!cur.empty())
                         {
@@ -441,7 +499,7 @@ namespace smart7z::ui
                             SetWindowTextW(st->hTxtOut, (GetParentDir(cur) + L"\\" + SevenZipEngine::GetArchiveBaseName(cur) + kFormats[fmtIdx]).c_str());
                         }
                     }
-                    else if (id == 206) // Toggle password visibility
+                    else if (id == 206)
                     {
                         st->showPwd = !st->showPwd;
                         SendMessageW(st->hTxtPwd, EM_SETPASSWORDCHAR, st->showPwd ? 0 : L'●', 0);
@@ -449,21 +507,17 @@ namespace smart7z::ui
                         SetWindowTextW(st->hBtnTogglePwd, st->showPwd ? L"隱藏" : L"顯示");
                         ShowWindow(st->hLblConfirm, st->showPwd ? SW_HIDE : SW_SHOW);
                         ShowWindow(st->hTxtConfirm, st->showPwd ? SW_HIDE : SW_SHOW);
+                        InvalidateRect(hwnd, &st->encCardRc, TRUE);
                     }
-                    else if (id == IDOK)
-                    {
-                        ExecuteCreateArchive(hwnd, st);
-                    }
-                    else if (id == IDCANCEL)
-                    {
-                        st->closed = true;
-                        DestroyWindow(hwnd);
-                    }
+                    else if (id == IDOK) ExecuteCreateArchive(hwnd, st);
+                    else if (id == IDCANCEL) { st->closed = true; DestroyWindow(hwnd); }
                 }
                 return 0;
+
             case WM_CLOSE:
                 if (st) { st->closed = true; DestroyWindow(hwnd); }
                 return 0;
+
             case WM_NCDESTROY:
                 if (st)
                 {
@@ -482,6 +536,8 @@ namespace smart7z::ui
             std::vector<std::wstring> passwords;
             bool showPlain = false;
             bool closed = false;
+            float dpi = 1.0f;
+            RECT footerRc{};
             HWND hLst = nullptr;
             HWND hEdit = nullptr;
             HWND hBtnShow = nullptr;
@@ -511,23 +567,48 @@ namespace smart7z::ui
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(st));
                 ApplyModernTitleBar(hwnd);
                 return 0;
+            case WM_PAINT:
+                if (st)
+                {
+                    PAINTSTRUCT ps{};
+                    HDC hdc = BeginPaint(hwnd, &ps);
+                    RECT cr{};
+                    GetClientRect(hwnd, &cr);
+                    FillRect(hdc, &cr, t.hBrSurface);
+                    DrawFrameAround(hdc, hwnd, st->hLst, t.sidebarBg, t.border, 1, 1);
+                    DrawFrameAround(hdc, hwnd, st->hEdit, t.surfaceAlt, t.border, ScalePx(4, st->dpi), ScalePx(3, st->dpi));
+                    FillRect(hdc, &st->footerRc, t.hBrSurfaceAlt);
+                    HPEN pen = CreatePen(PS_SOLID, 1, t.border);
+                    HGDIOBJ oldPen = SelectObject(hdc, pen);
+                    MoveToEx(hdc, 0, st->footerRc.top, nullptr);
+                    LineTo(hdc, cr.right, st->footerRc.top);
+                    SelectObject(hdc, oldPen);
+                    DeleteObject(pen);
+                    EndPaint(hwnd, &ps);
+                    return 0;
+                }
+                break;
             case WM_CTLCOLORSTATIC:
                 SetBkMode(reinterpret_cast<HDC>(wParam), TRANSPARENT);
                 SetTextColor(reinterpret_cast<HDC>(wParam), t.textSecondary);
                 return reinterpret_cast<LRESULT>(t.hBrSurface);
             case WM_CTLCOLOREDIT:
-            case WM_CTLCOLORLISTBOX:
                 SetBkColor(reinterpret_cast<HDC>(wParam), t.surfaceAlt);
                 SetTextColor(reinterpret_cast<HDC>(wParam), t.textPrimary);
                 return reinterpret_cast<LRESULT>(t.hBrSurfaceAlt);
+            case WM_CTLCOLORLISTBOX:
+                SetBkColor(reinterpret_cast<HDC>(wParam), t.sidebarBg);
+                SetTextColor(reinterpret_cast<HDC>(wParam), t.textPrimary);
+                return reinterpret_cast<LRESULT>(t.hBrSidebar);
             case WM_DRAWITEM:
-                DrawFlatButton(reinterpret_cast<DRAWITEMSTRUCT*>(lParam), reinterpret_cast<DRAWITEMSTRUCT*>(lParam)->CtlID == IDOK);
+                DrawFluentButton(reinterpret_cast<DRAWITEMSTRUCT*>(lParam), nullptr,
+                    reinterpret_cast<DRAWITEMSTRUCT*>(lParam)->CtlID == IDOK, false, false, st ? st->dpi : 1.0f);
                 return TRUE;
             case WM_COMMAND:
                 if (st)
                 {
                     const int id = LOWORD(wParam);
-                    if (id == 301) // Add
+                    if (id == 301)
                     {
                         const std::wstring p = GetEditText(st->hEdit);
                         if (!p.empty() && std::find(st->passwords.begin(), st->passwords.end(), p) == st->passwords.end())
@@ -535,7 +616,7 @@ namespace smart7z::ui
                         SetWindowTextW(st->hEdit, L"");
                         RefreshPwdList(st);
                     }
-                    else if (id == 302) // Show/Hide
+                    else if (id == 302)
                     {
                         st->showPlain = !st->showPlain;
                         SendMessageW(st->hEdit, EM_SETPASSWORDCHAR, st->showPlain ? 0 : L'●', 0);
@@ -543,7 +624,7 @@ namespace smart7z::ui
                         SetWindowTextW(st->hBtnShow, st->showPlain ? L"隱藏密碼" : L"顯示密碼");
                         RefreshPwdList(st);
                     }
-                    else if (id == 303) // Remove
+                    else if (id == 303)
                     {
                         const int idx = static_cast<int>(SendMessageW(st->hLst, LB_GETCURSEL, 0, 0));
                         if (idx >= 0 && idx < static_cast<int>(st->passwords.size()))
@@ -552,17 +633,8 @@ namespace smart7z::ui
                             RefreshPwdList(st);
                         }
                     }
-                    else if (id == IDOK)
-                    {
-                        PasswordStore::SavePasswords(st->passwords);
-                        st->closed = true;
-                        DestroyWindow(hwnd);
-                    }
-                    else if (id == IDCANCEL)
-                    {
-                        st->closed = true;
-                        DestroyWindow(hwnd);
-                    }
+                    else if (id == IDOK) { PasswordStore::SavePasswords(st->passwords); st->closed = true; DestroyWindow(hwnd); }
+                    else if (id == IDCANCEL) { st->closed = true; DestroyWindow(hwnd); }
                 }
                 return 0;
             case WM_CLOSE:
@@ -584,8 +656,16 @@ namespace smart7z::ui
         {
             std::vector<HWND> checkboxes;
             HWND hLblStatus = nullptr;
+            HWND hLblWin11Title = nullptr;
             HWND hLblWin11 = nullptr;
+            HWND hLblNote = nullptr;
             bool closed = false;
+            bool win11Registered = false;
+            float dpi = 1.0f;
+            RECT extCardRc{};
+            RECT noteBannerRc{};
+            RECT win11CardRc{};
+            RECT footerRc{};
             HFONT hFontBody = nullptr;
             HFONT hFontBold = nullptr;
             HFONT hFontSmall = nullptr;
@@ -603,62 +683,119 @@ namespace smart7z::ui
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(st));
                 ApplyModernTitleBar(hwnd);
                 return 0;
+            case WM_PAINT:
+                if (st)
+                {
+                    PAINTSTRUCT ps{};
+                    HDC hdc = BeginPaint(hwnd, &ps);
+                    RECT cr{};
+                    GetClientRect(hwnd, &cr);
+                    FillRect(hdc, &cr, t.hBrSurface);
+
+                    DrawFlatBorderFrame(hdc, st->extCardRc, t.sidebarBg, t.border);
+                    DrawFlatBorderFrame(hdc, st->noteBannerRc, t.accentSoft, t.border);
+                    DrawFlatBorderFrame(hdc, st->win11CardRc, t.sidebarBg, t.border);
+
+                    FillRect(hdc, &st->footerRc, t.hBrSurfaceAlt);
+                    HPEN pen = CreatePen(PS_SOLID, 1, t.border);
+                    HGDIOBJ oldPen = SelectObject(hdc, pen);
+                    MoveToEx(hdc, 0, st->footerRc.top, nullptr);
+                    LineTo(hdc, cr.right, st->footerRc.top);
+                    SelectObject(hdc, oldPen);
+                    DeleteObject(pen);
+
+                    EndPaint(hwnd, &ps);
+                    return 0;
+                }
+                break;
             case WM_CTLCOLORSTATIC:
-                SetBkMode(reinterpret_cast<HDC>(wParam), TRANSPARENT);
-                SetTextColor(reinterpret_cast<HDC>(wParam),
-                    (st && reinterpret_cast<HWND>(lParam) == st->hLblStatus) ? t.accent : t.textPrimary);
+            {
+                HDC hdc = reinterpret_cast<HDC>(wParam);
+                HWND hCtrl = reinterpret_cast<HWND>(lParam);
+                SetBkMode(hdc, TRANSPARENT);
+                if (st && hCtrl == st->hLblStatus)
+                {
+                    SetTextColor(hdc, t.accent);
+                    return reinterpret_cast<LRESULT>(t.hBrSurface);
+                }
+                if (st && hCtrl == st->hLblNote)
+                {
+                    SetTextColor(hdc, t.textSecondary);
+                    return reinterpret_cast<LRESULT>(t.hBrAccentSoft);
+                }
+                if (st && hCtrl == st->hLblWin11Title)
+                {
+                    SetTextColor(hdc, t.textPrimary);
+                    return reinterpret_cast<LRESULT>(t.hBrSidebar);
+                }
+                if (st && hCtrl == st->hLblWin11)
+                {
+                    SetTextColor(hdc, st->win11Registered ? t.successText : t.textSecondary);
+                    return reinterpret_cast<LRESULT>(t.hBrSidebar);
+                }
+                SetTextColor(hdc, t.textPrimary);
                 return reinterpret_cast<LRESULT>(t.hBrSurface);
+            }
             case WM_DRAWITEM:
-                DrawFlatButton(reinterpret_cast<DRAWITEMSTRUCT*>(lParam), reinterpret_cast<DRAWITEMSTRUCT*>(lParam)->CtlID == 401);
+            {
+                auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
+                if (dis->CtlID >= 500 && dis->CtlID < 520)
+                {
+                    DrawFluentCheckbox(dis, GetChkState(dis->hwndItem), st ? st->dpi : 1.0f);
+                    return TRUE;
+                }
+                COLORREF customFg = (dis->CtlID == 403 || dis->CtlID == 405) ? t.dangerText : CLR_INVALID;
+                DrawFluentButton(dis, nullptr, dis->CtlID == 401, false, false, st ? st->dpi : 1.0f, customFg);
                 return TRUE;
+            }
             case WM_COMMAND:
                 if (st)
                 {
                     const int id = LOWORD(wParam);
-                    if (id == 401) // Apply
+                    if (id >= 500 && id < 520)
+                    {
+                        ToggleChkState(reinterpret_cast<HWND>(lParam));
+                        return 0;
+                    }
+                    if (id == 407) { for (HWND h : st->checkboxes) SetChkState(h, true); return 0; }
+                    if (id == 408) { for (HWND h : st->checkboxes) SetChkState(h, false); return 0; }
+                    if (id == 401)
                     {
                         std::vector<std::wstring> selected;
                         const auto& exts = FileAssoc::SupportedExtensions();
                         for (size_t i = 0; i < st->checkboxes.size() && i < exts.size(); ++i)
-                        {
-                            if (SendMessageW(st->checkboxes[i], BM_GETCHECK, 0, 0) == BST_CHECKED)
-                                selected.push_back(exts[i]);
-                        }
+                            if (GetChkState(st->checkboxes[i])) selected.push_back(exts[i]);
                         wchar_t exeBuf[MAX_PATH * 2]{};
                         GetModuleFileNameW(nullptr, exeBuf, MAX_PATH * 2);
                         FileAssoc::RegisterAssociations(selected, exeBuf);
                         SetWindowTextW(st->hLblStatus, L"已套用並註冊所選副檔名（含專屬格式圖示）。");
                     }
-                    else if (id == 402) // Default Apps
-                    {
-                        FileAssoc::OpenWindowsDefaultAppsSettings();
-                    }
-                    else if (id == 403) // Remove all
+                    else if (id == 402) FileAssoc::OpenWindowsDefaultAppsSettings();
+                    else if (id == 403)
                     {
                         FileAssoc::UnregisterAll();
-                        for (HWND hChk : st->checkboxes)
-                            SendMessageW(hChk, BM_SETCHECK, BST_UNCHECKED, 0);
+                        for (HWND hChk : st->checkboxes) SetChkState(hChk, false);
                         SetWindowTextW(st->hLblStatus, L"已移除所有副檔名關聯。");
                     }
-                    else if (id == 404) // Install Win11 menu
+                    else if (id == 404)
                     {
                         FileAssoc::InstallWin11ContextMenuInteractive(hwnd);
-                        SetWindowTextW(st->hLblWin11, FileAssoc::IsWin11ContextMenuRegistered() ? L"狀態：已註冊" : L"狀態：未註冊");
+                        st->win11Registered = FileAssoc::IsWin11ContextMenuRegistered();
+                        SetWindowTextW(st->hLblWin11, st->win11Registered ? L"狀態：已註冊（Smart7z 原生右鍵選單）" : L"狀態：尚未註冊");
+                        InvalidateRect(hwnd, &st->win11CardRc, TRUE);
                     }
-                    else if (id == 405) // Uninstall Win11 menu
+                    else if (id == 405)
                     {
                         FileAssoc::UninstallWin11ContextMenuInteractive(hwnd);
-                        SetWindowTextW(st->hLblWin11, FileAssoc::IsWin11ContextMenuRegistered() ? L"狀態：已註冊" : L"狀態：未註冊");
+                        st->win11Registered = FileAssoc::IsWin11ContextMenuRegistered();
+                        SetWindowTextW(st->hLblWin11, st->win11Registered ? L"狀態：已註冊（Smart7z 原生右鍵選單）" : L"狀態：尚未註冊");
+                        InvalidateRect(hwnd, &st->win11CardRc, TRUE);
                     }
-                    else if (id == 406) // Open personalization
+                    else if (id == 406)
                     {
                         ShellExecuteW(nullptr, L"open", L"ms-settings:personalization", nullptr, nullptr, SW_SHOWNORMAL);
                     }
-                    else if (id == IDCANCEL)
-                    {
-                        st->closed = true;
-                        DestroyWindow(hwnd);
-                    }
+                    else if (id == IDCANCEL) { st->closed = true; DestroyWindow(hwnd); }
                 }
                 return 0;
             case WM_CLOSE:
@@ -757,11 +894,12 @@ namespace smart7z::ui
         CreateState st;
         st.info = &info;
         st.settings = UiSettings::Load();
+        st.dpi = GetDpiScaleForWindow(owner);
+        auto S = [dpi = st.dpi](int v) { return ScalePx(v, dpi); };
 
-        const float dpi = GetDpiScaleForWindow(owner);
-        auto S = [dpi](int v) { return ScalePx(v, dpi); };
-
-        const int cw = S(540), ch = S(530);
+        const int cw = S(548), ch = S(590);
+        const int footerH = S(58);
+        st.footerRc = { 0, ch - footerH, cw, ch };
         RECT rc{ 0, 0, cw, ch };
         const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
         AdjustWindowRectEx(&rc, style, FALSE, 0);
@@ -769,12 +907,11 @@ namespace smart7z::ui
         HWND hwnd = CreateWindowExW(0, kCls, L"建立壓縮檔", style,
             CW_USEDEFAULT, CW_USEDEFAULT, rc.right - rc.left, rc.bottom - rc.top,
             owner, nullptr, GetModuleHandleW(nullptr), &st);
-        if (!hwnd)
-            return {};
+        if (!hwnd) return {};
 
-        st.hFontBody = CreateUiFont(92, dpi, false);
-        st.hFontBold = CreateUiFont(92, dpi, true);
-        st.hFontSmall = CreateUiFont(85, dpi, false);
+        st.hFontBody = CreateUiFont(92, st.dpi, false);
+        st.hFontBold = CreateUiFont(92, st.dpi, true);
+        st.hFontSmall = CreateUiFont(84, st.dpi, false);
         const int pad = S(18);
         const int iw = cw - pad * 2;
         int y = S(16);
@@ -784,99 +921,116 @@ namespace smart7z::ui
             SendMessageW(hl, WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE);
             return hl;
         };
-
-        mkLabel(L"要壓縮的檔案或資料夾（支援拖曳加入）：", pad, y, iw, S(20), st.hFontBody);
-        y += S(24);
-        st.hLst = CreateWindowExW(WS_EX_CLIENTEDGE, L"LISTBOX", nullptr, WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
-            pad, y, iw, S(96), hwnd, nullptr, nullptr, nullptr);
-        SendMessageW(st.hLst, WM_SETFONT, reinterpret_cast<WPARAM>(st.hFontBody), TRUE);
-        y += S(104);
-
         auto mkBtn = [&](const wchar_t* txt, int id, int x, int yy, int w, int h, bool bold) -> HWND {
             HWND hb = CreateWindowExW(0, L"BUTTON", txt, WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
                 x, yy, w, h, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), nullptr, nullptr);
             SendMessageW(hb, WM_SETFONT, reinterpret_cast<WPARAM>(bold ? st.hFontBold : st.hFontBody), TRUE);
+            SubclassHoverButton(hb);
             return hb;
         };
+        auto mkChk = [&](const wchar_t* txt, int id, int x, int yy, int w, int h, bool visible) -> HWND {
+            HWND hc = CreateWindowExW(0, L"BUTTON", txt, WS_CHILD | (visible ? WS_VISIBLE : 0) | BS_OWNERDRAW,
+                x, yy, w, h, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), nullptr, nullptr);
+            SendMessageW(hc, WM_SETFONT, reinterpret_cast<WPARAM>(st.hFontBody), TRUE);
+            return hc;
+        };
+
+        mkLabel(L"要壓縮的檔案或資料夾（支援拖曳加入）：", pad, y, iw, S(20), st.hFontBody);
+        y += S(24);
+        st.hLst = CreateWindowExW(0, L"LISTBOX", nullptr, WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
+            pad + 1, y + 1, iw - 2, S(98), hwnd, nullptr, nullptr, nullptr);
+        SendMessageW(st.hLst, WM_SETFONT, reinterpret_cast<WPARAM>(st.hFontBody), TRUE);
+        ApplyControlTheme(st.hLst);
+        y += S(108);
 
         mkBtn(L"加入檔案...", 201, pad, y, S(96), S(28), false);
-        mkBtn(L"加入資料夾...", 202, pad + S(104), y, S(104), S(28), false);
-        mkBtn(L"移除選取", 203, pad + S(216), y, S(84), S(28), false);
-        y += S(38);
+        mkBtn(L"加入資料夾...", 202, pad + S(104), y, S(106), S(28), false);
+        mkBtn(L"移除選取", 203, pad + S(218), y, S(86), S(28), false);
+        y += S(40);
 
         mkLabel(L"輸出壓縮檔路徑：", pad, y, iw, S(20), st.hFontBody);
-        y += S(22);
-        st.hTxtOut = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
-            pad, y, iw - S(86), S(26), hwnd, nullptr, nullptr, nullptr);
+        y += S(24);
+        st.hTxtOut = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
+            pad + S(4), y + S(3), iw - S(94), S(20), hwnd, nullptr, nullptr, nullptr);
         SendMessageW(st.hTxtOut, WM_SETFONT, reinterpret_cast<WPARAM>(st.hFontBody), TRUE);
-        mkBtn(L"瀏覽...", 204, pad + iw - S(78), y, S(78), S(26), false);
-        y += S(38);
+        mkBtn(L"瀏覽...", 204, pad + iw - S(78), y, S(78), S(28), false);
+        y += S(40);
 
-        mkLabel(L"格式：", pad, y + S(3), S(48), S(20), st.hFontBody);
+        mkLabel(L"格式：", pad, y + S(4), S(48), S(20), st.hFontBody);
         st.hCmbFmt = CreateWindowExW(0, L"COMBOBOX", nullptr, WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST,
-            pad + S(50), y, S(180), S(160), hwnd, reinterpret_cast<HMENU>(205), nullptr, nullptr);
+            pad + S(50), y, S(182), S(160), hwnd, reinterpret_cast<HMENU>(205), nullptr, nullptr);
         SendMessageW(st.hCmbFmt, WM_SETFONT, reinterpret_cast<WPARAM>(st.hFontBody), TRUE);
+        ApplyControlTheme(st.hCmbFmt);
         for (const auto* f : kFormats) SendMessageW(st.hCmbFmt, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(f));
 
-        mkLabel(L"等級：", pad + S(254), y + S(3), S(48), S(20), st.hFontBody);
+        mkLabel(L"等級：", pad + S(256), y + S(4), S(48), S(20), st.hFontBody);
         st.hCmbLvl = CreateWindowExW(0, L"COMBOBOX", nullptr, WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST,
-            pad + S(304), y, iw - S(304), S(160), hwnd, nullptr, nullptr, nullptr);
+            pad + S(306), y, iw - S(306), S(160), hwnd, nullptr, nullptr, nullptr);
         SendMessageW(st.hCmbLvl, WM_SETFONT, reinterpret_cast<WPARAM>(st.hFontBody), TRUE);
+        ApplyControlTheme(st.hCmbLvl);
         for (const wchar_t* l : { L"儲存 (最快)", L"快速", L"標準", L"極致壓縮" })
             SendMessageW(st.hCmbLvl, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(l));
         y += S(36);
 
-        mkLabel(L"分卷：", pad, y + S(3), S(48), S(20), st.hFontBody);
+        mkLabel(L"分卷：", pad, y + S(4), S(48), S(20), st.hFontBody);
         st.hCmbVol = CreateWindowExW(0, L"COMBOBOX", nullptr, WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST,
-            pad + S(50), y, S(180), S(160), hwnd, nullptr, nullptr, nullptr);
+            pad + S(50), y, S(182), S(160), hwnd, nullptr, nullptr, nullptr);
         SendMessageW(st.hCmbVol, WM_SETFONT, reinterpret_cast<WPARAM>(st.hFontBody), TRUE);
+        ApplyControlTheme(st.hCmbVol);
         for (const wchar_t* v : { L"不分卷", L"10 MB", L"100 MB", L"700 MB (CD)", L"4092 MB (FAT32)" })
             SendMessageW(st.hCmbVol, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(v));
-        y += S(40);
+        y += S(42);
 
-        mkLabel(L"加密與密碼（選填）", pad, y, iw, S(20), st.hFontBold);
-        y += S(24);
-        mkLabel(L"輸入密碼：", pad, y + S(3), S(74), S(20), st.hFontBody);
-        st.hTxtPwd = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_PASSWORD | ES_AUTOHSCROLL,
-            pad + S(78), y, iw - S(146), S(26), hwnd, nullptr, nullptr, nullptr);
+        // Encryption card
+        const int cardTop = y;
+        const int cardPad = S(14);
+        const int cx = pad + cardPad;
+        const int ciw = iw - cardPad * 2;
+        y += cardPad;
+
+        st.hLblEncTitle = mkLabel(L"加密與密碼（選填）", cx, y, ciw, S(20), st.hFontBold);
+        y += S(28);
+
+        st.hLblPwd = mkLabel(L"輸入密碼：", cx, y + S(4), S(74), S(20), st.hFontBody);
+        st.hTxtPwd = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_PASSWORD | ES_AUTOHSCROLL,
+            cx + S(80), y + S(3), ciw - S(156), S(20), hwnd, nullptr, nullptr, nullptr);
         SendMessageW(st.hTxtPwd, WM_SETFONT, reinterpret_cast<WPARAM>(st.hFontBody), TRUE);
-        st.hBtnTogglePwd = mkBtn(L"顯示", 206, pad + iw - S(60), y, S(60), S(26), false);
-        y += S(32);
+        st.hBtnTogglePwd = mkBtn(L"顯示", 206, cx + ciw - S(62), y, S(62), S(26), false);
+        y += S(34);
 
-        st.hLblConfirm = mkLabel(L"確認密碼：", pad, y + S(3), S(74), S(20), st.hFontBody);
-        st.hTxtConfirm = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_PASSWORD | ES_AUTOHSCROLL,
-            pad + S(78), y, iw - S(146), S(26), hwnd, nullptr, nullptr, nullptr);
+        st.hLblConfirm = mkLabel(L"確認密碼：", cx, y + S(4), S(74), S(20), st.hFontBody);
+        st.hTxtConfirm = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_PASSWORD | ES_AUTOHSCROLL,
+            cx + S(80), y + S(3), ciw - S(156), S(20), hwnd, nullptr, nullptr, nullptr);
         SendMessageW(st.hTxtConfirm, WM_SETFONT, reinterpret_cast<WPARAM>(st.hFontBody), TRUE);
-        y += S(32);
+        y += S(34);
 
-        st.hLblZipEnc = mkLabel(L"加密方式：", pad, y + S(3), S(74), S(20), st.hFontBody);
+        st.hLblZipEnc = mkLabel(L"加密方式：", cx, y + S(4), S(74), S(20), st.hFontBody);
         st.hCmbZipEnc = CreateWindowExW(0, L"COMBOBOX", nullptr, WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST,
-            pad + S(78), y, iw - S(146), S(120), hwnd, nullptr, nullptr, nullptr);
+            cx + S(78), y, ciw - S(150), S(120), hwnd, nullptr, nullptr, nullptr);
         SendMessageW(st.hCmbZipEnc, WM_SETFONT, reinterpret_cast<WPARAM>(st.hFontBody), TRUE);
+        ApplyControlTheme(st.hCmbZipEnc);
         SendMessageW(st.hCmbZipEnc, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"AES-256 (推薦)"));
         SendMessageW(st.hCmbZipEnc, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"ZipCrypto (相容舊系統)"));
 
-        st.hChkEncNames = CreateWindowExW(0, L"BUTTON", L"加密檔案名稱 (-mhe=on)", WS_CHILD | BS_AUTOCHECKBOX,
-            pad, y, iw, S(24), hwnd, nullptr, nullptr, nullptr);
-        SendMessageW(st.hChkEncNames, WM_SETFONT, reinterpret_cast<WPARAM>(st.hFontBody), TRUE);
+        st.hChkEncNames = mkChk(L"加密檔案名稱 (-mhe=on，隱藏內部檔名清單)", 207, cx, y, ciw, S(24), false);
 
-        st.hLblTarNotice = mkLabel(L"tar.gz / tar.xz 格式不支援密碼加密，如需密碼請改選 .zip 或 .7z", pad, y + S(2), iw, S(22), st.hFontSmall);
+        st.tarBannerRc = { cx, y, cx + ciw, y + S(28) };
+        st.hLblTarNotice = mkLabel(L"tar.gz / tar.xz 格式不支援密碼加密，如需密碼請改選 .zip 或 .7z",
+            cx + S(8), y + S(6), ciw - S(16), S(18), st.hFontSmall);
         ShowWindow(st.hLblTarNotice, SW_HIDE);
-        y += S(36);
 
-        st.hChkSeparate = CreateWindowExW(0, L"BUTTON", L"每個項目各自壓縮成獨立壓縮檔", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-            pad, y, iw, S(22), hwnd, nullptr, nullptr, nullptr);
-        SendMessageW(st.hChkSeparate, WM_SETFONT, reinterpret_cast<WPARAM>(st.hFontBody), TRUE);
+        y += S(32) + cardPad;
+        st.encCardRc = { pad, cardTop, pad + iw, y };
+        y += S(12);
+
+        st.hChkSeparate = mkChk(L"每個項目各自壓縮成獨立壓縮檔", 208, pad, y, iw, S(24), true);
         EnableWindow(st.hChkSeparate, FALSE);
-        y += S(26);
+        y += S(28);
+        st.hChkRecycle = mkChk(L"壓縮完成後將原檔移至資源回收筒", 209, pad, y, iw, S(24), true);
 
-        st.hChkRecycle = CreateWindowExW(0, L"BUTTON", L"壓縮完成後將原檔移至資源回收筒", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-            pad, y, iw, S(22), hwnd, nullptr, nullptr, nullptr);
-        SendMessageW(st.hChkRecycle, WM_SETFONT, reinterpret_cast<WPARAM>(st.hFontBody), TRUE);
-
-        const int fy = ch - pad - S(32);
-        mkBtn(L"取消", IDCANCEL, cw - pad - S(80), fy, S(80), S(32), false);
-        mkBtn(L"開始壓縮", IDOK, cw - pad - S(80) - S(8) - S(104), fy, S(104), S(32), true);
+        const int fy = ch - footerH + (footerH - S(34)) / 2;
+        mkBtn(L"取消", IDCANCEL, cw - pad - S(82), fy, S(82), S(34), false);
+        mkBtn(L"開始壓縮", IDOK, cw - pad - S(82) - S(10) - S(108), fy, S(108), S(34), true);
 
         int fmtSel = 0;
         for (int i = 0; i < 4; ++i)
@@ -885,11 +1039,10 @@ namespace smart7z::ui
         SendMessageW(st.hCmbLvl, CB_SETCURSEL, std::clamp(st.settings.lastCompressLevel, 0, 3), 0);
         SendMessageW(st.hCmbVol, CB_SETCURSEL, std::clamp(st.settings.lastSplitVolumeIndex, 0, 4), 0);
         SendMessageW(st.hCmbZipEnc, CB_SETCURSEL, EqualsIgnoreCase(st.settings.lastZipEncryption, L"ZipCrypto") ? 1 : 0, 0);
-        SendMessageW(st.hChkEncNames, BM_SETCHECK, st.settings.lastEncrypt7zNames ? BST_CHECKED : BST_UNCHECKED, 0);
+        SetChkState(st.hChkEncNames, st.settings.lastEncrypt7zNames);
 
-        UpdateCreateEncryptionUi(&st);
-        if (!initialSources.empty())
-            AddCreateSources(&st, initialSources);
+        UpdateCreateEncryptionUi(hwnd, &st);
+        if (!initialSources.empty()) AddCreateSources(&st, initialSources);
 
         RunSimpleModal(hwnd, owner, st);
         return st.createdPath;
@@ -902,11 +1055,12 @@ namespace smart7z::ui
 
         PwdMgrState st;
         st.passwords = PasswordStore::LoadPasswords();
+        st.dpi = GetDpiScaleForWindow(owner);
+        auto S = [dpi = st.dpi](int v) { return ScalePx(v, dpi); };
 
-        const float dpi = GetDpiScaleForWindow(owner);
-        auto S = [dpi](int v) { return ScalePx(v, dpi); };
-
-        const int cw = S(440), ch = S(330);
+        const int cw = S(448), ch = S(344);
+        const int footerH = S(58);
+        st.footerRc = { 0, ch - footerH, cw, ch };
         RECT rc{ 0, 0, cw, ch };
         const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
         AdjustWindowRectEx(&rc, style, FALSE, 0);
@@ -916,35 +1070,39 @@ namespace smart7z::ui
             owner, nullptr, GetModuleHandleW(nullptr), &st);
         if (!hwnd) return;
 
-        st.hFontBody = CreateUiFont(92, dpi, false);
-        st.hFontBold = CreateUiFont(92, dpi, true);
+        st.hFontBody = CreateUiFont(92, st.dpi, false);
+        st.hFontBold = CreateUiFont(92, st.dpi, true);
         const int pad = S(18);
         const int iw = cw - pad * 2;
 
-        HWND lbl = CreateWindowExW(0, L"STATIC", L"開啟或解壓加密檔時會自動依序嘗試（Windows DPAPI 本機加密）：",
+        HWND lbl = CreateWindowExW(0, L"STATIC", L"開啟或解壓加密檔時會自動依序嘗試下列密碼（Windows DPAPI 本機加密）：",
             WS_CHILD | WS_VISIBLE, pad, S(16), iw, S(34), hwnd, nullptr, nullptr, nullptr);
         SendMessageW(lbl, WM_SETFONT, reinterpret_cast<WPARAM>(st.hFontBody), TRUE);
 
-        st.hLst = CreateWindowExW(WS_EX_CLIENTEDGE, L"LISTBOX", nullptr, WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_NOTIFY,
-            pad, S(54), iw, S(132), hwnd, nullptr, nullptr, nullptr);
+        st.hLst = CreateWindowExW(0, L"LISTBOX", nullptr, WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_NOTIFY,
+            pad + 1, S(56), iw - 2, S(132), hwnd, nullptr, nullptr, nullptr);
         SendMessageW(st.hLst, WM_SETFONT, reinterpret_cast<WPARAM>(st.hFontBody), TRUE);
+        ApplyControlTheme(st.hLst);
 
-        st.hEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_PASSWORD | ES_AUTOHSCROLL,
-            pad, S(196), iw - S(82), S(28), hwnd, nullptr, nullptr, nullptr);
+        st.hEdit = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_PASSWORD | ES_AUTOHSCROLL,
+            pad + S(4), S(201), iw - S(92), S(20), hwnd, nullptr, nullptr, nullptr);
         SendMessageW(st.hEdit, WM_SETFONT, reinterpret_cast<WPARAM>(st.hFontBody), TRUE);
 
         auto mkBtn = [&](const wchar_t* txt, int id, int x, int yy, int w, int h, bool bold) -> HWND {
             HWND hb = CreateWindowExW(0, L"BUTTON", txt, WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
                 x, yy, w, h, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), nullptr, nullptr);
             SendMessageW(hb, WM_SETFONT, reinterpret_cast<WPARAM>(bold ? st.hFontBold : st.hFontBody), TRUE);
+            SubclassHoverButton(hb);
             return hb;
         };
 
-        mkBtn(L"新增", 301, pad + iw - S(74), S(196), S(74), S(28), false);
-        st.hBtnShow = mkBtn(L"顯示密碼", 302, pad, S(234), S(88), S(28), false);
-        mkBtn(L"移除選取", 303, pad + S(96), S(234), S(88), S(28), false);
-        mkBtn(L"取消", IDCANCEL, cw - pad - S(78), ch - pad - S(32), S(78), S(32), false);
-        mkBtn(L"儲存", IDOK, cw - pad - S(78) - S(8) - S(78), ch - pad - S(32), S(78), S(32), true);
+        mkBtn(L"新增", 301, pad + iw - S(74), S(198), S(74), S(28), false);
+        st.hBtnShow = mkBtn(L"顯示密碼", 302, pad, S(238), S(90), S(28), false);
+        mkBtn(L"移除選取", 303, pad + S(98), S(238), S(90), S(28), false);
+
+        const int fy = ch - footerH + (footerH - S(34)) / 2;
+        mkBtn(L"取消", IDCANCEL, cw - pad - S(80), fy, S(80), S(34), false);
+        mkBtn(L"儲存", IDOK, cw - pad - S(80) - S(10) - S(80), fy, S(80), S(34), true);
 
         RefreshPwdList(&st);
         RunSimpleModal(hwnd, owner, st);
@@ -956,10 +1114,13 @@ namespace smart7z::ui
         RegisterWindowClassOnce(kCls, AssocDlgProc, GetTheme().hBrSurface);
 
         AssocState st;
-        const float dpi = GetDpiScaleForWindow(owner);
-        auto S = [dpi](int v) { return ScalePx(v, dpi); };
+        st.dpi = GetDpiScaleForWindow(owner);
+        st.win11Registered = FileAssoc::IsWin11ContextMenuRegistered();
+        auto S = [dpi = st.dpi](int v) { return ScalePx(v, dpi); };
 
-        const int cw = S(490), ch = S(390);
+        const int cw = S(506), ch = S(496);
+        const int footerH = S(58);
+        st.footerRc = { 0, ch - footerH, cw, ch };
         RECT rc{ 0, 0, cw, ch };
         const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
         AdjustWindowRectEx(&rc, style, FALSE, 0);
@@ -969,16 +1130,35 @@ namespace smart7z::ui
             owner, nullptr, GetModuleHandleW(nullptr), &st);
         if (!hwnd) return;
 
-        st.hFontBody = CreateUiFont(92, dpi, false);
-        st.hFontBold = CreateUiFont(92, dpi, true);
-        st.hFontSmall = CreateUiFont(85, dpi, false);
+        st.hFontBody = CreateUiFont(92, st.dpi, false);
+        st.hFontBold = CreateUiFont(92, st.dpi, true);
+        st.hFontSmall = CreateUiFont(84, st.dpi, false);
         const int pad = S(18);
         const int iw = cw - pad * 2;
+        int y = S(16);
 
-        HWND lbl = CreateWindowExW(0, L"STATIC", L"選擇要註冊給 Smart7zLauncher 開啟的壓縮檔副檔名（含專屬格式圖示）：",
-            WS_CHILD | WS_VISIBLE, pad, S(16), iw, S(24), hwnd, nullptr, nullptr, nullptr);
-        SendMessageW(lbl, WM_SETFONT, reinterpret_cast<WPARAM>(st.hFontBody), TRUE);
+        auto mkLabel = [&](const wchar_t* txt, int x, int yy, int w, int h, HFONT f) -> HWND {
+            HWND hl = CreateWindowExW(0, L"STATIC", txt, WS_CHILD | WS_VISIBLE, x, yy, w, h, hwnd, nullptr, nullptr, nullptr);
+            SendMessageW(hl, WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE);
+            return hl;
+        };
+        auto mkBtn = [&](const wchar_t* txt, int id, int x, int yy, int w, int h, bool bold) -> HWND {
+            HWND hb = CreateWindowExW(0, L"BUTTON", txt, WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                x, yy, w, h, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), nullptr, nullptr);
+            SendMessageW(hb, WM_SETFONT, reinterpret_cast<WPARAM>(bold ? st.hFontBold : st.hFontBody), TRUE);
+            SubclassHoverButton(hb);
+            return hb;
+        };
 
+        mkLabel(L"選擇要註冊給 Smart7zLauncher 開啟的壓縮檔副檔名（含專屬格式圖示）：", pad, y, iw, S(22), st.hFontBody);
+        y += S(26);
+
+        mkBtn(L"全選", 407, pad, y, S(58), S(24), false);
+        mkBtn(L"全不選", 408, pad + S(64), y, S(68), S(24), false);
+        y += S(32);
+
+        // Bordered extensions card
+        st.extCardRc = { pad, y, pad + iw, y + S(108) };
         const auto registered = FileAssoc::GetRegisteredExtensions();
         const bool hasExisting = !registered.empty();
         const auto& exts = FileAssoc::SupportedExtensions();
@@ -986,43 +1166,42 @@ namespace smart7z::ui
         {
             const int col = static_cast<int>(i % 3);
             const int row = static_cast<int>(i / 3);
-            HWND hChk = CreateWindowExW(0, L"BUTTON", exts[i].c_str(), WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-                pad + col * S(150), S(48) + row * S(30), S(130), S(24), hwnd, nullptr, nullptr, nullptr);
+            HWND hChk = CreateWindowExW(0, L"BUTTON", exts[i].c_str(), WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                pad + S(16) + col * S(150), y + S(14) + row * S(28), S(124), S(24),
+                hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(500 + i)), nullptr, nullptr);
             SendMessageW(hChk, WM_SETFONT, reinterpret_cast<WPARAM>(st.hFontBody), TRUE);
-            const bool checked = hasExisting ? (registered.count(exts[i]) > 0) : true;
-            SendMessageW(hChk, BM_SETCHECK, checked ? BST_CHECKED : BST_UNCHECKED, 0);
+            SetChkState(hChk, hasExisting ? (registered.count(exts[i]) > 0) : true);
             st.checkboxes.push_back(hChk);
         }
+        y += S(118);
 
-        st.hLblStatus = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE,
-            pad, S(148), iw, S(22), hwnd, nullptr, nullptr, nullptr);
-        SendMessageW(st.hLblStatus, WM_SETFONT, reinterpret_cast<WPARAM>(st.hFontSmall), TRUE);
+        // AccentSoft Windows 11 tip banner
+        st.noteBannerRc = { pad, y, pad + iw, y + S(48) };
+        st.hLblNote = mkLabel(
+            L"Windows 11 提醒：套用後若雙擊 .zip 仍由檔案總管開啟，請點下方「Windows 預設應用程式」指定 Smart7zLauncher（若圖示未更新也請重選一次）。",
+            pad + S(12), y + S(8), iw - S(24), S(34), st.hFontSmall);
+        y += S(56);
 
-        auto mkBtn = [&](const wchar_t* txt, int id, int x, int yy, int w, int h, bool bold) -> HWND {
-            HWND hb = CreateWindowExW(0, L"BUTTON", txt, WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-                x, yy, w, h, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), nullptr, nullptr);
-            SendMessageW(hb, WM_SETFONT, reinterpret_cast<WPARAM>(bold ? st.hFontBold : st.hFontBody), TRUE);
-            return hb;
-        };
+        st.hLblStatus = mkLabel(L"", pad, y, iw, S(20), st.hFontSmall);
+        y += S(24);
 
-        mkBtn(L"套用並註冊", 401, pad, S(178), S(106), S(32), true);
-        mkBtn(L"Windows 預設應用程式", 402, pad + S(114), S(178), S(172), S(32), false);
-        mkBtn(L"移除所有關聯", 403, pad + S(294), S(178), S(114), S(32), false);
+        mkBtn(L"套用並註冊", 401, pad, y, S(110), S(32), true);
+        mkBtn(L"Windows 預設應用程式", 402, pad + S(118), y, S(178), S(32), false);
+        mkBtn(L"移除所有關聯", 403, pad + S(304), y, S(118), S(32), false);
+        y += S(46);
 
-        HWND lblW11Title = CreateWindowExW(0, L"STATIC", L"Windows 11 原生右鍵選單 (Sparse Package)",
-            WS_CHILD | WS_VISIBLE, pad, S(234), iw, S(22), hwnd, nullptr, nullptr, nullptr);
-        SendMessageW(lblW11Title, WM_SETFONT, reinterpret_cast<WPARAM>(st.hFontBold), TRUE);
+        // Win11 Sparse Package card
+        st.win11CardRc = { pad, y, pad + iw, y + S(104) };
+        st.hLblWin11Title = mkLabel(L"Windows 11 原生右鍵選單 (Sparse Package)", pad + S(14), y + S(12), iw - S(28), S(22), st.hFontBold);
+        st.hLblWin11 = mkLabel(
+            st.win11Registered ? L"狀態：已註冊（Smart7z 原生右鍵選單）" : L"狀態：尚未註冊",
+            pad + S(14), y + S(36), iw - S(28), S(20), st.hFontSmall);
+        mkBtn(L"安裝 Win11 右鍵選單", 404, pad + S(14), y + S(60), S(162), S(32), false);
+        mkBtn(L"移除右鍵選單", 405, pad + S(184), y + S(60), S(118), S(32), false);
+        mkBtn(L"開啟右鍵設定", 406, pad + S(310), y + S(60), S(118), S(32), false);
 
-        st.hLblWin11 = CreateWindowExW(0, L"STATIC",
-            FileAssoc::IsWin11ContextMenuRegistered() ? L"狀態：已註冊" : L"狀態：未註冊",
-            WS_CHILD | WS_VISIBLE, pad, S(260), iw, S(20), hwnd, nullptr, nullptr, nullptr);
-        SendMessageW(st.hLblWin11, WM_SETFONT, reinterpret_cast<WPARAM>(st.hFontSmall), TRUE);
-
-        mkBtn(L"安裝 Win11 右鍵選單", 404, pad, S(290), S(156), S(32), false);
-        mkBtn(L"移除右鍵選單", 405, pad + S(164), S(290), S(112), S(32), false);
-        mkBtn(L"開啟右鍵設定", 406, pad + S(284), S(290), S(112), S(32), false);
-
-        mkBtn(L"關閉", IDCANCEL, cw - pad - S(82), ch - pad - S(32), S(82), S(32), false);
+        const int fy = ch - footerH + (footerH - S(34)) / 2;
+        mkBtn(L"關閉", IDCANCEL, cw - pad - S(84), fy, S(84), S(34), false);
 
         RunSimpleModal(hwnd, owner, st);
     }
@@ -1042,7 +1221,7 @@ namespace smart7z::ui
         if (!hwnd) return;
 
         st.hFont = CreateUiFont(95, dpi, false);
-        st.hEdit = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", text.c_str(),
+        st.hEdit = CreateWindowExW(0, L"EDIT", text.c_str(),
             WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
             12, 12, S(460), S(280), hwnd, nullptr, nullptr, nullptr);
         SendMessageW(st.hEdit, WM_SETFONT, reinterpret_cast<WPARAM>(st.hFont), TRUE);

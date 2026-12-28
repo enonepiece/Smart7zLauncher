@@ -45,6 +45,7 @@ namespace smart7z::ui
         constexpr int kIdBtnOptionsMenu = 706;
         constexpr int kIdBtnUp = 707;
         constexpr int kIdTxtSearch = 708;
+        constexpr int kIdBtnClearSearch = 711;
         constexpr int kIdTreeView = 709;
         constexpr int kIdListView = 710;
 
@@ -277,29 +278,38 @@ namespace smart7z::ui
             void CreateControls()
             {
                 const auto& t = GetTheme();
-                auto mkBtn = [&](const wchar_t* txt, int id, HFONT f) -> HWND {
+                auto mkBtn = [&](const wchar_t* txt, int id, HFONT f, const wchar_t* tip) -> HWND {
                     HWND h = CreateWindowExW(0, L"BUTTON", txt, WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
                         0, 0, 60, 30, m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), nullptr, nullptr);
                     SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(f), TRUE);
+                    SubclassHoverButton(h);
+                    if (tip) CreateTooltipForControl(m_hwnd, h, tip);
                     return h;
                 };
 
-                m_hBtnOpen = mkBtn(L"開啟", kIdBtnOpen, m_hFontBody);
-                m_hBtnCompress = mkBtn(L"壓縮", kIdBtnCompress, m_hFontBody);
-                m_hBtnSmartExtract = mkBtn(L"智慧解壓", kIdBtnSmartExtract, m_hFontBold);
-                m_hBtnExtractMenu = mkBtn(L"解壓縮 ▾", kIdBtnExtractMenu, m_hFontBody);
-                m_hBtnEncoding = mkBtn(L"自動 ▾", kIdBtnEncodingMenu, m_hFontBody);
-                m_hBtnOptions = mkBtn(L"選項 ▾", kIdBtnOptionsMenu, m_hFontBody);
+                m_hBtnOpen = mkBtn(L"", kIdBtnOpen, m_hFontBody, L"開啟壓縮檔 (Ctrl+O)");
+                m_hBtnCompress = mkBtn(L"", kIdBtnCompress, m_hFontBody, L"建立新壓縮檔 (Ctrl+N)");
+                m_hBtnSmartExtract = mkBtn(L"智慧解壓", kIdBtnSmartExtract, m_hFontBold, L"自動判斷單一資料夾並修正編碼後解壓");
+                m_hBtnExtractMenu = mkBtn(L"", kIdBtnExtractMenu, m_hFontBody, L"解壓縮與測試選項");
+                m_hBtnEncoding = mkBtn(L"自動", kIdBtnEncodingMenu, m_hFontBody, L"切換檔名編碼");
+                m_hBtnOptions = mkBtn(L"", kIdBtnOptionsMenu, m_hFontBody, L"選項與設定");
 
-                m_hBtnUp = mkBtn(L"↑", kIdBtnUp, m_hFontBody);
-                m_hTxtPath = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_READONLY | ES_AUTOHSCROLL,
-                    0, 0, 200, 26, m_hwnd, nullptr, nullptr, nullptr);
+                m_hBtnUp = mkBtn(L"", kIdBtnUp, m_hFontBody, L"回上一層 (Backspace)");
+
+                // Flat borderless EDIT controls — clean 1px border frames are painted in WM_PAINT
+                m_hTxtPath = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_READONLY | ES_AUTOHSCROLL,
+                    0, 0, 200, 20, m_hwnd, nullptr, nullptr, nullptr);
                 SendMessageW(m_hTxtPath, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFontBody), TRUE);
 
-                m_hTxtSearch = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
-                    0, 0, 180, 26, m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdTxtSearch)), nullptr, nullptr);
+                m_hTxtSearch = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
+                    0, 0, 180, 20, m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdTxtSearch)), nullptr, nullptr);
                 SendMessageW(m_hTxtSearch, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFontBody), TRUE);
                 SendMessageW(m_hTxtSearch, EM_SETCUEBANNER, FALSE, reinterpret_cast<LPARAM>(L"搜尋檔案..."));
+
+                m_hBtnClearSearch = CreateWindowExW(0, L"BUTTON", L"×", WS_CHILD | BS_OWNERDRAW,
+                    0, 0, 20, 20, m_hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdBtnClearSearch)), nullptr, nullptr);
+                SendMessageW(m_hBtnClearSearch, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFontBody), TRUE);
+                SubclassHoverButton(m_hBtnClearSearch);
 
                 // Attach shared system small image list for real Windows per-extension icons
                 SHFILEINFOW sfi{};
@@ -354,9 +364,6 @@ namespace smart7z::ui
                     ListView_InsertColumn(m_hList, i, &col);
                 }
 
-                m_hStatus = CreateWindowExW(0, STATUSCLASSNAMEW, nullptr, WS_CHILD | WS_VISIBLE | SBARS_SIZEGRIP,
-                    0, 0, 0, 0, m_hwnd, nullptr, nullptr, nullptr);
-                SendMessageW(m_hStatus, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFontSmall), TRUE);
                 UpdateStatusBar(L"請點擊「開啟」或直接拖曳壓縮檔至此視窗");
             }
 
@@ -369,57 +376,68 @@ namespace smart7z::ui
                 const int h = cr.bottom - cr.top;
                 auto S = [this](int v) { return ScalePx(v, m_dpi); };
 
-                const int pad = S(8);
-                const int tbH = S(42);
-                const int navH = S(36);
+                const int pad = S(10);
+                const int tbH = S(44);
+                const int navH = S(38);
+                const int sbH = S(26);
 
-                SendMessageW(m_hStatus, WM_SIZE, 0, 0);
-                RECT sr{};
-                GetWindowRect(m_hStatus, &sr);
-                const int sbH = sr.bottom - sr.top;
-
+                // Toolbar buttons (matching C# icon-first Fluent layout)
                 int x = pad;
-                const int btnY = S(6);
+                const int btnY = S(7);
                 const int btnH = S(30);
-                MoveWindow(m_hBtnOpen, x, btnY, S(56), btnH, TRUE); x += S(60);
-                MoveWindow(m_hBtnCompress, x, btnY, S(56), btnH, TRUE); x += S(66);
-                MoveWindow(m_hBtnSmartExtract, x, btnY, S(94), btnH, TRUE); x += S(98);
-                MoveWindow(m_hBtnExtractMenu, x, btnY, S(84), btnH, TRUE); x += S(92);
-                MoveWindow(m_hBtnEncoding, x, btnY, S(76), btnH, TRUE);
-                MoveWindow(m_hBtnOptions, std::max(x + S(80), w - pad - S(72)), btnY, S(72), btnH, TRUE);
+                const int iconBtnW = S(34);
+                MoveWindow(m_hBtnOpen, x, btnY, iconBtnW, btnH, TRUE); x += iconBtnW + S(4);
+                MoveWindow(m_hBtnCompress, x, btnY, iconBtnW, btnH, TRUE); x += iconBtnW + S(14);
+                MoveWindow(m_hBtnSmartExtract, x, btnY, S(104), btnH, TRUE); x += S(108);
+                MoveWindow(m_hBtnExtractMenu, x, btnY, S(46), btnH, TRUE); x += S(58);
+                MoveWindow(m_hBtnEncoding, x, btnY, S(82), btnH, TRUE);
+                MoveWindow(m_hBtnOptions, std::max(x + S(88), w - pad - S(46)), btnY, S(46), btnH, TRUE);
 
-                const int navY = tbH + S(4);
-                const int searchW = S(200);
-                MoveWindow(m_hBtnUp, pad, navY, S(32), S(28), TRUE);
-                MoveWindow(m_hTxtPath, pad + S(38), navY + S(1), std::max(80, w - pad * 2 - S(38) - searchW - S(8)), S(26), TRUE);
-                MoveWindow(m_hTxtSearch, std::max(pad + S(120), w - pad - searchW), navY + S(1), searchW, S(26), TRUE);
+                // Navigation & search bar with flat painted border frames
+                const int navY = tbH + S(5);
+                const int boxH = S(28);
+                const int searchW = S(220);
+                const int pathX = pad + S(32) + S(8);
+                const int searchX = std::max(pathX + S(100), w - pad - searchW);
+                const int pathW = std::max(60, searchX - S(8) - pathX);
 
-                const int bodyY = tbH + navH + S(6);
+                m_pathFrameRc = { pathX, navY, pathX + pathW, navY + boxH };
+                m_searchFrameRc = { searchX, navY, searchX + searchW, navY + boxH };
+
+                MoveWindow(m_hBtnUp, pad, navY, S(32), boxH, TRUE);
+                const int editInsetY = std::max(S(3), (boxH - S(18)) / 2);
+                MoveWindow(m_hTxtPath, pathX + S(8), navY + editInsetY, std::max(20, pathW - S(16)), boxH - editInsetY * 2, TRUE);
+                const int clearW = S(22);
+                MoveWindow(m_hTxtSearch, searchX + S(8), navY + editInsetY, std::max(20, searchW - S(12) - clearW), boxH - editInsetY * 2, TRUE);
+                MoveWindow(m_hBtnClearSearch, searchX + searchW - clearW - S(2), navY + S(2), clearW, boxH - S(4), TRUE);
+
+                const int bodyY = tbH + navH;
                 const int bodyH = std::max(80, h - bodyY - sbH);
                 const int splitW = S(4);
 
                 int outerX = ScalePx(m_settings.outerSplitterDistance, m_dpi);
                 outerX = std::clamp(outerX, S(140), std::max(S(140), w - S(220)));
 
+                m_vSplitterRc = { outerX, bodyY, outerX + splitW, bodyY + bodyH };
+
                 if (m_previewVisible)
                 {
                     int leftH = ScalePx(m_settings.leftSplitterDistance, m_dpi);
                     leftH = std::clamp(leftH, S(80), std::max(S(80), bodyH - S(100)));
+                    m_hSplitterRc = { 0, bodyY + leftH, outerX, bodyY + leftH + splitW };
                     MoveWindow(m_hTree, 0, bodyY, outerX, leftH, TRUE);
                     MoveWindow(m_preview.GetHwnd(), 0, bodyY + leftH + splitW, outerX, std::max(40, bodyH - leftH - splitW), TRUE);
                     ShowWindow(m_preview.GetHwnd(), SW_SHOW);
                 }
                 else
                 {
+                    m_hSplitterRc = {};
                     MoveWindow(m_hTree, 0, bodyY, outerX, bodyH, TRUE);
                     ShowWindow(m_preview.GetHwnd(), SW_HIDE);
                 }
 
                 MoveWindow(m_hList, outerX + splitW, bodyY, std::max(60, w - outerX - splitW), bodyH, TRUE);
-
-                // Status bar parts
-                int parts[3] = { std::max(100, w - S(250)), std::max(160, w - S(110)), -1 };
-                SendMessageW(m_hStatus, SB_SETPARTS, 3, reinterpret_cast<LPARAM>(parts));
+                InvalidateRect(m_hwnd, nullptr, FALSE);
             }
 
             void ApplyDpiScale(float newDpi, const RECT* suggested)
@@ -432,12 +450,11 @@ namespace smart7z::ui
                 m_dpi = newDpi;
                 CreateFonts();
 
-                for (HWND h : { m_hBtnOpen, m_hBtnCompress, m_hBtnExtractMenu, m_hBtnEncoding, m_hBtnOptions, m_hBtnUp, m_hTxtPath, m_hTxtSearch, m_hTree, m_hList })
+                for (HWND h : { m_hBtnOpen, m_hBtnCompress, m_hBtnExtractMenu, m_hBtnEncoding, m_hBtnOptions, m_hBtnUp, m_hBtnClearSearch, m_hTxtPath, m_hTxtSearch, m_hTree, m_hList })
                 {
                     if (h) SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFontBody), TRUE);
                 }
                 SendMessageW(m_hBtnSmartExtract, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFontBold), TRUE);
-                SendMessageW(m_hStatus, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFontSmall), TRUE);
                 TreeView_SetItemHeight(m_hTree, ScalePx(26, m_dpi));
 
                 for (int i = 0; i < 6; ++i)
@@ -459,10 +476,9 @@ namespace smart7z::ui
 
             void UpdateStatusBar(const std::wstring& message = L"")
             {
-                if (!m_hStatus) return;
                 if (!message.empty())
                 {
-                    SendMessageW(m_hStatus, SB_SETTEXTW, 0, reinterpret_cast<LPARAM>(message.c_str()));
+                    m_statusLeft = message;
                 }
                 else
                 {
@@ -473,19 +489,23 @@ namespace smart7z::ui
                         if (e.isDirectory) ++dirs;
                         else { ++files; raw += e.size; packed += e.packedSize; }
                     }
-                    const std::wstring s = L"共 " + std::to_wstring(files) + L" 個檔案、" + std::to_wstring(dirs) + L" 個資料夾" +
+                    m_statusLeft = L"共 " + std::to_wstring(files) + L" 個檔案、" + std::to_wstring(dirs) + L" 個資料夾" +
                         (raw > 0 ? (L"  •  " + FormatBytes(raw) + L" / " + FormatBytes(packed)) : L"");
-                    SendMessageW(m_hStatus, SB_SETTEXTW, 0, reinterpret_cast<LPARAM>(s.c_str()));
                 }
 
-                const int sel = ListView_GetSelectedCount(m_hList);
-                const std::wstring selText = sel > 0 ? (L"選取 " + std::to_wstring(sel) + L" 項") : L"未選取";
-                SendMessageW(m_hStatus, SB_SETTEXTW, 1, reinterpret_cast<LPARAM>(selText.c_str()));
-
-                const std::wstring encText = m_activeMcpArg.empty()
-                    ? L"編碼: UTF-8"
+                const int sel = m_hList ? ListView_GetSelectedCount(m_hList) : 0;
+                m_statusSelection = sel > 0 ? (L"選取 " + std::to_wstring(sel) + L" 項") : L"未選取";
+                m_statusEncoding = m_activeMcpArg.empty()
+                    ? L"編碼: 自動"
                     : (L"編碼: " + m_activeMcpArg.substr(5));
-                SendMessageW(m_hStatus, SB_SETTEXTW, 2, reinterpret_cast<LPARAM>(encText.c_str()));
+
+                if (m_hwnd)
+                {
+                    RECT cr{};
+                    GetClientRect(m_hwnd, &cr);
+                    RECT sbRc{ 0, std::max(0L, cr.bottom - ScalePx(26, m_dpi)), cr.right, cr.bottom };
+                    InvalidateRect(m_hwnd, &sbRc, FALSE);
+                }
             }
 
             void StartLoadArchive(const std::wstring& path, bool resetEncoding)
@@ -503,7 +523,7 @@ namespace smart7z::ui
                 if (resetEncoding)
                 {
                     m_selectedEncodingIdx = 0;
-                    SetWindowTextW(m_hBtnEncoding, L"自動 ▾");
+                    SetWindowTextW(m_hBtnEncoding, L"自動");
                 }
 
                 const auto enc = kEncodings[m_selectedEncodingIdx];
@@ -1099,6 +1119,141 @@ namespace smart7z::ui
                     LayoutAll();
                     return 0;
 
+                case WM_SETCURSOR:
+                    if (reinterpret_cast<HWND>(wParam) == m_hwnd && LOWORD(lParam) == HTCLIENT)
+                    {
+                        POINT pt{};
+                        GetCursorPos(&pt);
+                        ScreenToClient(m_hwnd, &pt);
+                        if (PtInRect(&m_vSplitterRc, pt))
+                        {
+                            SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+                            return TRUE;
+                        }
+                        if (m_previewVisible && PtInRect(&m_hSplitterRc, pt))
+                        {
+                            SetCursor(LoadCursorW(nullptr, IDC_SIZENS));
+                            return TRUE;
+                        }
+                    }
+                    break;
+
+                case WM_LBUTTONDOWN:
+                {
+                    POINT pt{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
+                    if (PtInRect(&m_vSplitterRc, pt))
+                    {
+                        m_dragMode = 1;
+                        SetCapture(m_hwnd);
+                        return 0;
+                    }
+                    if (m_previewVisible && PtInRect(&m_hSplitterRc, pt))
+                    {
+                        m_dragMode = 2;
+                        SetCapture(m_hwnd);
+                        return 0;
+                    }
+                    break;
+                }
+
+                case WM_MOUSEMOVE:
+                    if (m_dragMode != 0)
+                    {
+                        POINT pt{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
+                        const float inv = m_dpi > 0.1f ? (1.0f / m_dpi) : 1.0f;
+                        if (m_dragMode == 1)
+                            m_settings.outerSplitterDistance = std::max(140, static_cast<int>(pt.x * inv));
+                        else if (m_dragMode == 2)
+                            m_settings.leftSplitterDistance = std::max(80, static_cast<int>((pt.y - ScalePx(82, m_dpi)) * inv));
+                        LayoutAll();
+                        return 0;
+                    }
+                    break;
+
+                case WM_LBUTTONUP:
+                    if (m_dragMode != 0)
+                    {
+                        m_dragMode = 0;
+                        ReleaseCapture();
+                        return 0;
+                    }
+                    break;
+
+                case WM_PAINT:
+                {
+                    PAINTSTRUCT ps{};
+                    HDC hdc = BeginPaint(m_hwnd, &ps);
+                    RECT cr{};
+                    GetClientRect(m_hwnd, &cr);
+                    const int tbH = ScalePx(44, m_dpi);
+                    const int navH = ScalePx(38, m_dpi);
+                    const int sbH = ScalePx(26, m_dpi);
+
+                    // 1. Top Toolbar (Surface) + separator groups
+                    RECT tbRc{ 0, 0, cr.right, tbH };
+                    FillRect(hdc, &tbRc, t.hBrSurface);
+
+                    // 2. Nav bar (SurfaceAlt)
+                    RECT navRc{ 0, tbH, cr.right, tbH + navH };
+                    FillRect(hdc, &navRc, t.hBrSurfaceAlt);
+
+                    // 3. Body background (Border color acts as crisp splitter lines!)
+                    HBRUSH hBrBorder = CreateSolidBrush(t.border);
+                    RECT bodyRc{ 0, tbH + navH, cr.right, std::max<LONG>(static_cast<LONG>(tbH + navH), cr.bottom - sbH) };
+                    FillRect(hdc, &bodyRc, hBrBorder);
+                    DeleteObject(hBrBorder);
+
+                    // 4. Flat 1px-bordered path & search boxes
+                    DrawFlatBorderFrame(hdc, m_pathFrameRc, t.surface, t.border);
+                    DrawFlatBorderFrame(hdc, m_searchFrameRc, t.surface, t.border);
+
+                    // 5. Fluent Dark/Light Status Bar
+                    RECT sbRc{ 0, std::max(0L, cr.bottom - sbH), cr.right, cr.bottom };
+                    FillRect(hdc, &sbRc, t.hBrSurfaceAlt);
+
+                    HPEN pen = CreatePen(PS_SOLID, 1, t.border);
+                    HGDIOBJ oldPen = SelectObject(hdc, pen);
+                    MoveToEx(hdc, 0, tbH - 1, nullptr); LineTo(hdc, cr.right, tbH - 1);
+                    MoveToEx(hdc, 0, tbH + navH - 1, nullptr); LineTo(hdc, cr.right, tbH + navH - 1);
+                    MoveToEx(hdc, 0, sbRc.top, nullptr); LineTo(hdc, cr.right, sbRc.top);
+
+                    // Vertical toolbar group dividers
+                    const int sep1X = ScalePx(86, m_dpi);
+                    const int sep2X = ScalePx(254, m_dpi);
+                    const int sepTop = ScalePx(11, m_dpi);
+                    const int sepBot = ScalePx(33, m_dpi);
+                    MoveToEx(hdc, sep1X, sepTop, nullptr); LineTo(hdc, sep1X, sepBot);
+                    MoveToEx(hdc, sep2X, sepTop, nullptr); LineTo(hdc, sep2X, sepBot);
+
+                    // Status bar text & dividers
+                    HGDIOBJ oldFont = SelectObject(hdc, m_hFontSmall);
+                    SetBkMode(hdc, TRANSPARENT);
+                    const int padX = ScalePx(10, m_dpi);
+                    const int encW = ScalePx(96, m_dpi);
+                    const int selW = ScalePx(90, m_dpi);
+
+                    RECT rEnc{ std::max(0L, cr.right - padX - encW), sbRc.top + 1, cr.right - padX, sbRc.bottom };
+                    RECT rSel{ std::max(0L, rEnc.left - ScalePx(12, m_dpi) - selW), sbRc.top + 1, rEnc.left - ScalePx(12, m_dpi), sbRc.bottom };
+                    RECT rLeft{ padX, sbRc.top + 1, std::max(padX + 40L, rSel.left - ScalePx(12, m_dpi)), sbRc.bottom };
+
+                    SetTextColor(hdc, t.textSecondary);
+                    DrawTextW(hdc, m_statusLeft.c_str(), -1, &rLeft, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                    DrawTextW(hdc, m_statusSelection.c_str(), -1, &rSel, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                    SetTextColor(hdc, t.accent);
+                    DrawTextW(hdc, m_statusEncoding.c_str(), -1, &rEnc, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+
+                    MoveToEx(hdc, rSel.left - ScalePx(6, m_dpi), sbRc.top + ScalePx(6, m_dpi), nullptr);
+                    LineTo(hdc, rSel.left - ScalePx(6, m_dpi), sbRc.bottom - ScalePx(6, m_dpi));
+                    MoveToEx(hdc, rEnc.left - ScalePx(6, m_dpi), sbRc.top + ScalePx(6, m_dpi), nullptr);
+                    LineTo(hdc, rEnc.left - ScalePx(6, m_dpi), sbRc.bottom - ScalePx(6, m_dpi));
+
+                    SelectObject(hdc, oldFont);
+                    SelectObject(hdc, oldPen);
+                    DeleteObject(pen);
+                    EndPaint(m_hwnd, &ps);
+                    return 0;
+                }
+
                 case WM_DPICHANGED:
                 {
                     const UINT newDpi = LOWORD(wParam);
@@ -1135,7 +1290,18 @@ namespace smart7z::ui
                 case WM_DRAWITEM:
                 {
                     auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
-                    DrawFlatButton(dis, dis->CtlID == kIdBtnSmartExtract);
+                    switch (dis->CtlID)
+                    {
+                    case kIdBtnOpen:         DrawFluentButton(dis, L"open", false, true, false, m_dpi); break;
+                    case kIdBtnCompress:     DrawFluentButton(dis, L"compress", false, true, false, m_dpi); break;
+                    case kIdBtnSmartExtract: DrawFluentButton(dis, L"smart", true, false, false, m_dpi); break;
+                    case kIdBtnExtractMenu:  DrawFluentButton(dis, L"extract", false, true, true, m_dpi); break;
+                    case kIdBtnEncodingMenu: DrawFluentButton(dis, L"encoding", false, false, true, m_dpi); break;
+                    case kIdBtnOptionsMenu:  DrawFluentButton(dis, L"options", false, true, true, m_dpi); break;
+                    case kIdBtnUp:           DrawFluentButton(dis, L"up", false, true, false, m_dpi); break;
+                    case kIdBtnClearSearch:  DrawFluentButton(dis, nullptr, false, false, false, m_dpi, t.textSecondary); break;
+                    default:                 DrawFluentButton(dis, nullptr, false, false, false, m_dpi); break;
+                    }
                     return TRUE;
                 }
 
@@ -1198,6 +1364,14 @@ namespace smart7z::ui
                     const int code = HIWORD(wParam);
                     if (id == kIdTxtSearch && code == EN_CHANGE)
                     {
+                        ShowWindow(m_hBtnClearSearch, GetWindowTextLengthW(m_hTxtSearch) > 0 ? SW_SHOW : SW_HIDE);
+                        PopulateList();
+                        return 0;
+                    }
+                    if (id == kIdBtnClearSearch)
+                    {
+                        SetWindowTextW(m_hTxtSearch, L"");
+                        ShowWindow(m_hBtnClearSearch, SW_HIDE);
                         PopulateList();
                         return 0;
                     }
@@ -1276,7 +1450,7 @@ namespace smart7z::ui
                         if (id >= kMenuEncBase && id < kMenuEncBase + 6)
                         {
                             m_selectedEncodingIdx = id - kMenuEncBase;
-                            SetWindowTextW(m_hBtnEncoding, (std::wstring(kEncodings[m_selectedEncodingIdx].shortLabel) + L" ▾").c_str());
+                            SetWindowTextW(m_hBtnEncoding, kEncodings[m_selectedEncodingIdx].shortLabel);
                             if (!m_currentArchive.empty())
                                 StartLoadArchive(m_currentArchive, false);
                         }
@@ -1371,11 +1545,20 @@ namespace smart7z::ui
             HWND m_hBtnUp = nullptr;
             HWND m_hTxtPath = nullptr;
             HWND m_hTxtSearch = nullptr;
+            HWND m_hBtnClearSearch = nullptr;
             HWND m_hTree = nullptr;
             HWND m_hList = nullptr;
-            HWND m_hStatus = nullptr;
             HIMAGELIST m_sysImageList = nullptr;
             PreviewPane m_preview;
+
+            RECT m_pathFrameRc{};
+            RECT m_searchFrameRc{};
+            RECT m_vSplitterRc{};
+            RECT m_hSplitterRc{};
+            int m_dragMode = 0; // 0=none, 1=vertical, 2=horizontal
+            std::wstring m_statusLeft;
+            std::wstring m_statusSelection;
+            std::wstring m_statusEncoding;
 
             HFONT m_hFontBody = nullptr;
             HFONT m_hFontBold = nullptr;

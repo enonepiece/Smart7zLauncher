@@ -69,7 +69,7 @@ namespace smart7z::ui
             case WM_DRAWITEM:
             {
                 auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
-                DrawFlatButton(dis, IsPrimaryId(st, dis->CtlID));
+                DrawFluentButton(dis, nullptr, IsPrimaryId(st, dis->CtlID), false, false, GetDpiScaleForWindow(hwnd));
                 return TRUE;
             }
 
