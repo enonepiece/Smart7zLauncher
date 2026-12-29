@@ -16,6 +16,9 @@
 #include <commctrl.h>
 #include <commdlg.h>
 #include <ole2.h>
+#include <ocidl.h>
+#include <exdisp.h>
+#include <knownfolders.h>
 #include <shellapi.h>
 #include <shldisp.h>
 #include <shlobj.h>
@@ -253,6 +256,7 @@ namespace smart7z::ui
 
         struct VirtualDragSpec
         {
+            HWND ownerHwnd = nullptr;
             SevenZipInfo info;
             std::wstring archivePath;
             std::wstring mcpArg;
@@ -262,6 +266,231 @@ namespace smart7z::ui
             std::vector<std::wstring> extractEntryPaths;
             std::vector<VirtualDragItem> items;
         };
+
+        std::wstring GetWindowClassNameW(HWND hwnd)
+        {
+            if (!hwnd) return {};
+            wchar_t cls[128]{};
+            const int len = GetClassNameW(hwnd, cls, 128);
+            return len > 0 ? std::wstring(cls, static_cast<size_t>(len)) : std::wstring();
+        }
+
+        std::wstring GetDesktopPath()
+        {
+            PWSTR pPath = nullptr;
+            std::wstring out;
+            if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Desktop, 0, nullptr, &pPath)) && pPath)
+            {
+                out = pPath;
+                CoTaskMemFree(pPath);
+            }
+            return out;
+        }
+
+        // Resolves exact drop target filesystem folder for Windows Desktop or Explorer (incl. Win11 tabs)
+        std::wstring ResolveDropTargetDirectory(POINT pt)
+        {
+            HWND hTarget = WindowFromPoint(pt);
+            if (!hTarget)
+                return {};
+            HWND hRoot = GetAncestor(hTarget, GA_ROOT);
+            if (!hRoot)
+                return {};
+
+            const std::wstring rootCls = GetWindowClassNameW(hRoot);
+            const std::wstring targetCls = GetWindowClassNameW(hTarget);
+
+            // 1. Desktop (Progman / WorkerW)
+            if (rootCls == L"Progman" || rootCls == L"WorkerW")
+            {
+                if (targetCls == L"SysListView32" || targetCls == L"SHELLDLL_DefView" || targetCls == L"FolderView")
+                {
+                    if (rootCls == L"Progman" || FindWindowExW(hRoot, nullptr, L"SHELLDLL_DefView", nullptr) != nullptr)
+                        return GetDesktopPath();
+                }
+                return {};
+            }
+
+            // 2. Windows Explorer window (CabinetWClass) — skip Navigation Pane tree view
+            if (rootCls != L"CabinetWClass")
+                return {};
+            if (targetCls == L"SysTreeView32")
+                return {};
+
+            HWND hActiveTab = FindWindowExW(hRoot, nullptr, L"ShellTabWindowClass", nullptr);
+            IShellWindows* psw = nullptr;
+            if (FAILED(CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&psw))) || !psw)
+                return {};
+
+            std::wstring result;
+            long count = 0;
+            if (SUCCEEDED(psw->get_Count(&count)))
+            {
+                for (long i = 0; i < count && result.empty(); ++i)
+                {
+                    VARIANT vIdx;
+                    VariantInit(&vIdx);
+                    vIdx.vt = VT_I4;
+                    vIdx.lVal = i;
+                    IDispatch* pDisp = nullptr;
+                    if (SUCCEEDED(psw->Item(vIdx, &pDisp)) && pDisp)
+                    {
+                        IWebBrowserApp* pWeb = nullptr;
+                        if (SUCCEEDED(pDisp->QueryInterface(IID_PPV_ARGS(&pWeb))) && pWeb)
+                        {
+                            SHANDLE_PTR hwndPtr = 0;
+                            if (SUCCEEDED(pWeb->get_HWND(&hwndPtr)) && reinterpret_cast<HWND>(hwndPtr) == hRoot)
+                            {
+                                IServiceProvider* pSp = nullptr;
+                                if (SUCCEEDED(pWeb->QueryInterface(IID_PPV_ARGS(&pSp))) && pSp)
+                                {
+                                    IShellBrowser* pSb = nullptr;
+                                    if (SUCCEEDED(pSp->QueryService(SID_STopLevelBrowser, IID_PPV_ARGS(&pSb))) && pSb)
+                                    {
+                                        HWND hTab = nullptr;
+                                        pSb->GetWindow(&hTab);
+                                        if (!hActiveTab || hTab == hActiveTab)
+                                        {
+                                            IShellView* pSv = nullptr;
+                                            if (SUCCEEDED(pSb->QueryActiveShellView(&pSv)) && pSv)
+                                            {
+                                                IFolderView* pFv = nullptr;
+                                                if (SUCCEEDED(pSv->QueryInterface(IID_PPV_ARGS(&pFv))) && pFv)
+                                                {
+                                                    IPersistFolder2* pPf = nullptr;
+                                                    if (SUCCEEDED(pFv->GetFolder(IID_PPV_ARGS(&pPf))) && pPf)
+                                                    {
+                                                        PIDLIST_ABSOLUTE pidl = nullptr;
+                                                        if (SUCCEEDED(pPf->GetCurFolder(&pidl)) && pidl)
+                                                        {
+                                                            wchar_t pathBuf[MAX_PATH * 2]{};
+                                                            if (SHGetPathFromIDListW(pidl, pathBuf))
+                                                                result = pathBuf;
+                                                            CoTaskMemFree(pidl);
+                                                        }
+                                                        pPf->Release();
+                                                    }
+                                                    pFv->Release();
+                                                }
+                                                pSv->Release();
+                                            }
+                                        }
+                                        pSb->Release();
+                                    }
+                                    pSp->Release();
+                                }
+                            }
+                            pWeb->Release();
+                        }
+                        pDisp->Release();
+                    }
+                    VariantClear(&vIdx);
+                }
+            }
+            psw->Release();
+            return result;
+        }
+
+        void ExecuteDirectDragExtract(HWND owner, const VirtualDragSpec& spec, const std::wstring& targetDir)
+        {
+            if (targetDir.empty() || !DirectoryExistsW(targetDir) || !FileExistsW(spec.archivePath))
+                return;
+
+            const std::wstring workDir = GetParentDir(spec.archivePath);
+            const std::wstring archiveName = GetFileName(spec.archivePath);
+            ProgressResult pr{};
+
+            if (spec.extractAll)
+            {
+                const std::wstring destDir = spec.extractAllSubdir.empty()
+                    ? targetDir
+                    : (targetDir + L"\\" + spec.extractAllSubdir);
+                std::error_code ec;
+                fs::create_directories(destDir, ec);
+                const std::wstring args = SevenZipEngine::BuildExtractArgs(
+                    spec.info, spec.archivePath, destDir, spec.mcpArg, spec.password, L"-aou");
+                pr = RunSevenZipWithProgress(owner, L"拖拉解壓縮", archiveName, spec.info.cliPath, args, workDir, false);
+            }
+            else if (!spec.extractEntryPaths.empty())
+            {
+                bool anyNested = false;
+                for (const auto& ep : spec.extractEntryPaths)
+                    if (ep.find(L'\\') != std::wstring::npos || ep.find(L'/') != std::wstring::npos) { anyNested = true; break; }
+
+                bool anyDir = false;
+                for (const auto& it : spec.items)
+                    if (it.isDirectory) { anyDir = true; break; }
+
+                const std::wstring listFile = WriteListFileUtf8(spec.extractEntryPaths);
+
+                if (!anyNested || !anyDir)
+                {
+                    // Root items preserve structure with 'x'; nested files flatten directly with 'e'
+                    const wchar_t* verb = anyNested ? L"e" : L"x";
+                    std::wstring args = std::wstring(verb) + L" -y -bsp1 -sccUTF-8 -mmt=on -aou ";
+                    if (spec.info.SupportsMcp() && !spec.mcpArg.empty())
+                        args.append(spec.mcpArg).push_back(L' ');
+                    args.append(L"-p\"").append(SevenZipEngine::EscapePasswordForCmd(spec.password)).append(L"\" ");
+                    args.append(L"-scsUTF-8 -i@\"").append(listFile).append(L"\" ");
+                    args.append(L"-o\"").append(TrimTrailingSlashes(targetDir)).append(L"\" ");
+                    args.append(L"-- \"").append(spec.archivePath).push_back(L'"');
+
+                    pr = RunSevenZipWithProgress(owner, L"拖拉解壓縮", archiveName, spec.info.cliPath, args, workDir, false);
+                }
+                else
+                {
+                    // Nested folder(s): extract to hidden sibling folder on SAME drive, O(1) MoveFileExW into targetDir
+                    const std::wstring stageDir = targetDir + L"\\.s7z_drag_" + std::to_wstring(GetTickCount64());
+                    std::error_code ec;
+                    fs::create_directories(stageDir, ec);
+                    SetFileAttributesW(stageDir.c_str(), FILE_ATTRIBUTE_HIDDEN);
+
+                    std::wstring args = L"x -y -bsp1 -sccUTF-8 -mmt=on -aoa ";
+                    if (spec.info.SupportsMcp() && !spec.mcpArg.empty())
+                        args.append(spec.mcpArg).push_back(L' ');
+                    args.append(L"-p\"").append(SevenZipEngine::EscapePasswordForCmd(spec.password)).append(L"\" ");
+                    args.append(L"-scsUTF-8 -i@\"").append(listFile).append(L"\" ");
+                    args.append(L"-o\"").append(TrimTrailingSlashes(stageDir)).append(L"\" ");
+                    args.append(L"-- \"").append(spec.archivePath).push_back(L'"');
+
+                    pr = RunSevenZipWithProgress(owner, L"拖拉解壓縮", archiveName, spec.info.cliPath, args, workDir, false);
+
+                    if (pr.exitCode == 0 && !pr.wasCancelled)
+                    {
+                        for (const auto& ep : spec.extractEntryPaths)
+                        {
+                            const std::wstring normEp = ToBackslashes(ep);
+                            const std::wstring srcPath = stageDir + L"\\" + normEp;
+                            const std::wstring baseName = GetFileName(normEp);
+                            if (baseName.empty() || (!FileExistsW(srcPath) && !DirectoryExistsW(srcPath)))
+                                continue;
+
+                            std::wstring dstPath = targetDir + L"\\" + baseName;
+                            if (FileExistsW(dstPath) || DirectoryExistsW(dstPath))
+                            {
+                                dstPath = DirectoryExistsW(srcPath)
+                                    ? SevenZipEngine::GetUniqueDirectoryPath(targetDir, baseName)
+                                    : SevenZipEngine::GetUniqueArchivePath(targetDir, SevenZipEngine::GetArchiveBaseName(baseName), GetExtensionLower(baseName));
+                            }
+                            MoveFileExW(srcPath.c_str(), dstPath.c_str(), MOVEFILE_WRITE_THROUGH);
+                        }
+                    }
+
+                    fs::remove_all(stageDir, ec);
+                }
+
+                DeleteFileW(listFile.c_str());
+            }
+
+            if (pr.exitCode == 0 && !pr.wasCancelled)
+            {
+                SHChangeNotify(SHCNE_UPDATEDIR, SHCNF_PATHW, targetDir.c_str(), nullptr);
+            }
+            else if (!pr.wasCancelled && !pr.stderrUtf8.empty())
+            {
+                MessageBoxW(owner, Utf8ToWide(pr.stderrUtf8).c_str(), L"Smart7zLauncher - 拖拉解壓縮失敗", MB_OK | MB_ICONWARNING);
+            }
+        }
 
         CLIPFORMAT GetCfFileDescriptorW()
         {
@@ -382,7 +611,7 @@ namespace smart7z::ui
                     {
                         const auto& item = m_spec.items[i];
                         FILEDESCRIPTORW& fd = fgd->fgd[i];
-                        fd.dwFlags = FD_ATTRIBUTES | FD_PROGRESSUI | (item.isDirectory ? 0u : static_cast<DWORD>(FD_FILESIZE));
+                        fd.dwFlags = FD_ATTRIBUTES | (item.isDirectory ? 0u : static_cast<DWORD>(FD_FILESIZE));
                         fd.dwFileAttributes = item.isDirectory ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
                         if (!item.isDirectory)
                         {
@@ -591,7 +820,7 @@ namespace smart7z::ui
 
             std::atomic<ULONG> m_ref{ 1 };
             std::atomic<bool> m_inOperation{ false };
-            bool m_asyncMode = true;
+            bool m_asyncMode = false;
             VirtualDragSpec m_spec;
 
             std::mutex m_mutex;
@@ -630,31 +859,67 @@ namespace smart7z::ui
 
             HRESULT __stdcall QueryContinueDrag(BOOL fEscapePressed, DWORD grfKeyState) override
             {
-                if (fEscapePressed) return DRAGDROP_S_CANCEL;
-                if ((grfKeyState & MK_LBUTTON) == 0) return DRAGDROP_S_DROP;
+                if (fEscapePressed)
+                {
+                    m_cancelledByEsc = true;
+                    return DRAGDROP_S_CANCEL;
+                }
+                if ((grfKeyState & MK_LBUTTON) == 0)
+                {
+                    if (m_lastDropEffect != DROPEFFECT_NONE)
+                    {
+                        POINT pt{};
+                        GetCursorPos(&pt);
+                        const std::wstring dir = ResolveDropTargetDirectory(pt);
+                        if (!dir.empty() && DirectoryExistsW(dir))
+                        {
+                            m_resolvedDropDir = dir;
+                            m_interceptedDirectExtract = true;
+                            return DRAGDROP_S_CANCEL;
+                        }
+                    }
+                    return DRAGDROP_S_DROP;
+                }
                 return S_OK;
             }
 
             HRESULT __stdcall GiveFeedback(DWORD dwEffect) override
             {
-                UNREFERENCED_PARAMETER(dwEffect);
+                m_lastDropEffect = dwEffect;
                 return DRAGDROP_S_USEDEFAULTCURSORS;
             }
+
+            bool WasIntercepted() const { return m_interceptedDirectExtract && !m_cancelledByEsc; }
+            const std::wstring& GetResolvedDropDir() const { return m_resolvedDropDir; }
 
         private:
             ~FileDropSource() = default;
             std::atomic<ULONG> m_ref{ 1 };
+            DWORD m_lastDropEffect = DROPEFFECT_NONE;
+            bool m_cancelledByEsc = false;
+            bool m_interceptedDirectExtract = false;
+            std::wstring m_resolvedDropDir;
         };
 
         void PerformOleFileDragOut(VirtualDragSpec spec)
         {
             if (spec.items.empty()) return;
+            HWND owner = spec.ownerHwnd;
+            VirtualDragSpec directSpec = spec;
             auto* dataObj = new VirtualFileDataObject(std::move(spec));
             auto* dropSource = new FileDropSource();
             DWORD effect = DROPEFFECT_NONE;
             DoDragDrop(dataObj, dropSource, DROPEFFECT_COPY, &effect);
+
+            const bool intercepted = dropSource->WasIntercepted();
+            const std::wstring dropDir = dropSource->GetResolvedDropDir();
             dropSource->Release();
             dataObj->Release();
+
+            if (intercepted && !dropDir.empty())
+            {
+                ExecuteDirectDragExtract(owner, directSpec, dropDir);
+            }
         }
 
         bool IsSupportedArchiveExt(const std::wstring& path)
@@ -1637,6 +1902,7 @@ namespace smart7z::ui
                 }
 
                 VirtualDragSpec spec;
+                spec.ownerHwnd = m_hwnd;
                 spec.info = m_info;
                 spec.archivePath = m_currentArchive;
                 spec.mcpArg = m_activeMcpArg;
@@ -1707,6 +1973,7 @@ namespace smart7z::ui
 
                 bool hasEncrypted = false;
                 VirtualDragSpec spec;
+                spec.ownerHwnd = m_hwnd;
                 spec.info = m_info;
                 spec.archivePath = m_currentArchive;
                 spec.mcpArg = m_activeMcpArg;

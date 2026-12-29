@@ -81,7 +81,7 @@ popd
 echo [C++20] Compiling $OutputExeName (static /MT, /O2 /GL)...
 cl /nologo /std:c++20 /O2 /GL /MT /W4 /WX /EHsc /utf-8 /GS /guard:cf /c /Fo"$BuildDir\\" $srcList
 if errorlevel 1 exit /b 1
-link /nologo /SUBSYSTEM:WINDOWS /LTCG /OPT:REF /OPT:ICF /DYNAMICBASE /NXCOMPAT /GUARD:CF /OUT:"$BuildDir\$OutputExeName" $objList "$BuildDir\Smart7zLauncherCpp.res" "$CoreBuild\smart7z_core.lib" comctl32.lib comdlg32.lib dwmapi.lib gdiplus.lib shcore.lib uxtheme.lib windowscodecs.lib gdi32.lib user32.lib ole32.lib shell32.lib shlwapi.lib advapi32.lib crypt32.lib winhttp.lib version.lib
+link /nologo /SUBSYSTEM:WINDOWS /LTCG /OPT:REF /OPT:ICF /DYNAMICBASE /NXCOMPAT /GUARD:CF /OUT:"$BuildDir\$OutputExeName" $objList "$BuildDir\Smart7zLauncherCpp.res" "$CoreBuild\smart7z_core.lib" comctl32.lib comdlg32.lib dwmapi.lib gdiplus.lib shcore.lib uxtheme.lib windowscodecs.lib gdi32.lib user32.lib ole32.lib oleaut32.lib shell32.lib shlwapi.lib advapi32.lib crypt32.lib winhttp.lib version.lib
 if errorlevel 1 exit /b 1
 exit /b 0
 "@ | Set-Content -Path $wrapperBat -Encoding ASCII

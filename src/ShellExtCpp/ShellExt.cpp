@@ -156,19 +156,49 @@ namespace
         return L"imageres.dll,-165";
     }
 
-    bool IsSupportedArchiveExtension(const std::wstring& path)
+    enum class VisibilityRule
     {
-        static const wchar_t* const kSupported[] = {
-            L".zip", L".7z", L".rar", L".tar", L".gz", L".xz", L".bz2", L".iso", L".001"
+        PrimaryArchiveOnly,
+        ArchiveOrSfx,
+        SingleFileOrArchive,
+        NonArchiveOnly
+    };
+
+    bool IsPrimaryArchiveExtension(const std::wstring& path)
+    {
+        static const wchar_t* const kPrimary[] = {
+            L".zip", L".7z", L".rar", L".tar", L".gz", L".xz", L".bz2", L".iso", L".001",
+            L".tgz", L".txz", L".tbz2", L".zst", L".lzma", L".cab", L".wim", L".dmg",
+            L".vhd", L".vhdx", L".img", L".cpio", L".rpm", L".deb", L".arj", L".lzh"
         };
 
         const std::wstring ext = GetExtensionLower(path);
-        for (const wchar_t* candidate : kSupported)
+        for (const wchar_t* candidate : kPrimary)
         {
             if (ext == candidate)
                 return true;
         }
         return false;
+    }
+
+    bool IsSfxOrContainerExtension(const std::wstring& path)
+    {
+        static const wchar_t* const kSfx[] = {
+            L".exe", L".msi", L".apk", L".jar", L".whl", L".nupkg", L".xpi", L".crx"
+        };
+
+        const std::wstring ext = GetExtensionLower(path);
+        for (const wchar_t* candidate : kSfx)
+        {
+            if (ext == candidate)
+                return true;
+        }
+        return false;
+    }
+
+    bool IsSupportedArchiveExtension(const std::wstring& path)
+    {
+        return IsPrimaryArchiveExtension(path) || IsSfxOrContainerExtension(path);
     }
 
     std::vector<std::wstring> GetSelectedFilePaths(IShellItemArray* itemArray)
@@ -200,7 +230,22 @@ namespace
         return paths;
     }
 
-    // Returns true when every selected item is a supported archive file (and not a directory).
+    bool IsPrimaryArchiveSelection(IShellItemArray* itemArray)
+    {
+        if (!itemArray)
+            return true;
+        const auto paths = GetSelectedFilePaths(itemArray);
+        if (paths.empty())
+            return true;
+        for (const auto& path : paths)
+        {
+            if (DirectoryExistsW(path) || !IsPrimaryArchiveExtension(path))
+                return false;
+        }
+        return true;
+    }
+
+    // Returns true when every selected item is an archive or SFX/container file (and not a directory).
     // Returns true when itemArray is nullptr during initial Windows 11 menu enumeration.
     bool IsArchiveSelection(IShellItemArray* itemArray)
     {
@@ -219,6 +264,14 @@ namespace
                 return false;
         }
         return true;
+    }
+
+    bool IsSingleRegularFileSelection(IShellItemArray* itemArray)
+    {
+        if (!itemArray)
+            return true;
+        const auto paths = GetSelectedFilePaths(itemArray);
+        return paths.size() == 1 && !DirectoryExistsW(paths[0]);
     }
 
     std::wstring BuildQuickZipTitle(IShellItemArray* itemArray)
@@ -328,12 +381,12 @@ namespace
             std::wstring toolTip,
             const GUID& guid,
             CommandActionMode mode,
-            bool archiveOnly)
+            VisibilityRule rule)
             : m_title(std::move(title))
             , m_toolTip(std::move(toolTip))
             , m_guid(guid)
             , m_mode(mode)
-            , m_archiveOnly(archiveOnly)
+            , m_rule(rule)
         {
             g_dllRefCount.fetch_add(1, std::memory_order_relaxed);
         }
@@ -409,8 +462,23 @@ namespace
             UNREFERENCED_PARAMETER(fOkToBeSlow);
             if (!pCmdState)
                 return E_POINTER;
-            const bool isArchive = IsArchiveSelection(psiItemArray);
-            const bool visible = m_archiveOnly ? isArchive : !isArchive;
+            bool visible = false;
+            switch (m_rule)
+            {
+            case VisibilityRule::PrimaryArchiveOnly:
+                visible = IsPrimaryArchiveSelection(psiItemArray);
+                break;
+            case VisibilityRule::ArchiveOrSfx:
+                visible = IsArchiveSelection(psiItemArray);
+                break;
+            case VisibilityRule::SingleFileOrArchive:
+                visible = IsSingleRegularFileSelection(psiItemArray) || IsArchiveSelection(psiItemArray);
+                break;
+            case VisibilityRule::NonArchiveOnly:
+            default:
+                visible = !IsPrimaryArchiveSelection(psiItemArray);
+                break;
+            }
             *pCmdState = visible ? ECS_ENABLED : ECS_HIDDEN;
             return S_OK;
         }
@@ -443,7 +511,7 @@ namespace
         std::wstring m_toolTip;
         GUID m_guid;
         CommandActionMode m_mode;
-        bool m_archiveOnly;
+        VisibilityRule m_rule;
     };
 
     class Smart7zEnumSubCommands final : public IEnumExplorerCommand
@@ -458,31 +526,31 @@ namespace
                 L"自動判斷單一資料夾並修正舊版 ZIP 檔名編碼後解壓縮",
                 GUID_CmdExtract,
                 CommandActionMode::ExtractSmart,
-                true));
+                VisibilityRule::ArchiveOrSfx));
             m_commands.push_back(new (std::nothrow) Smart7zActionCommand(
                 L"智慧解壓縮（完成後移至回收筒）",
                 L"智慧解壓縮成功後，自動將原壓縮檔移至資源回收筒",
                 GUID_CmdExtractDelete,
                 CommandActionMode::ExtractDeleteAfter,
-                true));
+                VisibilityRule::PrimaryArchiveOnly));
             m_commands.push_back(new (std::nothrow) Smart7zActionCommand(
-                L"檢視壓縮檔內容",
-                L"以 Smart7zLauncher GUI 視窗檢視壓縮檔結構與切換編碼",
+                L"以 Smart7z 開啟檢視",
+                L"以 Smart7zLauncher GUI 視窗檢視壓縮檔、安裝包或自解壓執行檔內容",
                 GUID_CmdViewArchive,
                 CommandActionMode::ViewArchive,
-                true));
+                VisibilityRule::SingleFileOrArchive));
             m_commands.push_back(new (std::nothrow) Smart7zActionCommand(
                 L"快速壓縮為 .zip",
                 L"將選取項目快速壓縮為 .zip（同名時自動加流水號）",
                 GUID_CmdQuickZip,
                 CommandActionMode::QuickCompressZip,
-                false));
+                VisibilityRule::NonArchiveOnly));
             m_commands.push_back(new (std::nothrow) Smart7zActionCommand(
                 L"壓縮為...",
                 L"開啟壓縮設定視窗，自訂格式、壓縮等級、密碼與分卷",
                 GUID_CmdCompressDialog,
                 CommandActionMode::CompressDialog,
-                false));
+                VisibilityRule::NonArchiveOnly));
         }
 
         Smart7zEnumSubCommands(const std::vector<IExplorerCommand*>& commands, size_t index)
