@@ -89,33 +89,24 @@ try {
         }
     }
 
-    # Deploy Assets (including high-DPI & unplated MRT variants) into dist\Assets\ (ExternalLocation)
+    # Deploy Assets (including exact-pixel high-DPI & unplated MRT variants) into dist\Assets\ (ExternalLocation)
     $DistAssetsDir = Join-Path $DistDir 'Assets'
     New-Item -ItemType Directory -Path $DistAssetsDir -Force | Out-Null
-    $CopyAssets = {
-        param([string]$TargetDir)
-        Copy-Item -Path (Join-Path $PackagingDir 'Assets\StoreLogo.png') -Destination (Join-Path $TargetDir 'StoreLogo.png') -Force
-        Copy-Item -Path (Join-Path $PackagingDir 'Assets\Square44x44Logo.png') -Destination (Join-Path $TargetDir 'Square44x44Logo.png') -Force
-        Copy-Item -Path (Join-Path $PackagingDir 'Assets\Square44x44Logo.png') -Destination (Join-Path $TargetDir 'Square44x44Logo.scale-200.png') -Force
-        Copy-Item -Path (Join-Path $PackagingDir 'Assets\Square44x44Logo.png') -Destination (Join-Path $TargetDir 'Square44x44Logo.targetsize-256_altform-unplated.png') -Force
-        Copy-Item -Path (Join-Path $PackagingDir 'Assets\Square44x44Logo.png') -Destination (Join-Path $TargetDir 'Square44x44Logo.targetsize-48_altform-unplated.png') -Force
-        Copy-Item -Path (Join-Path $PackagingDir 'Assets\Square150x150Logo.png') -Destination (Join-Path $TargetDir 'Square150x150Logo.png') -Force
-        Copy-Item -Path (Join-Path $PackagingDir 'Assets\Square150x150Logo.png') -Destination (Join-Path $TargetDir 'Square150x150Logo.scale-200.png') -Force
-    }
-    & $CopyAssets $DistAssetsDir
+    Copy-Item -Path (Join-Path $PackagingDir 'Assets\*.png') -Destination $DistAssetsDir -Force
 
-    # Stage packaging files into temp folder and generate resources.pri via makepri.exe
+    # Stage packaging files into temp folder and generate single merged resources.pri via makepri.exe
     $StageDir = Join-Path $env:TEMP 'Smart7zSparseStage'
     if (Test-Path $StageDir) { Remove-Item -Path $StageDir -Recurse -Force }
     New-Item -ItemType Directory -Path (Join-Path $StageDir 'Assets') -Force | Out-Null
     Copy-Item -Path (Join-Path $PackagingDir 'AppxManifest.xml') -Destination $StageDir -Force
-    & $CopyAssets (Join-Path $StageDir 'Assets')
+    Copy-Item -Path (Join-Path $PackagingDir 'Assets\*.png') -Destination (Join-Path $StageDir 'Assets') -Force
 
     $MakePri = Join-Path (Split-Path $ValidSdk.MakeAppx) 'makepri.exe'
     if (Test-Path $MakePri) {
-        Write-Host '  Generating resources.pri via makepri.exe...' -ForegroundColor Yellow
+        Write-Host '  Generating single merged resources.pri via makepri.exe...' -ForegroundColor Yellow
         $PriCfg = Join-Path $env:TEMP 'Smart7zPriConfig.xml'
         & $MakePri createconfig /cf $PriCfg /dq zh-TW /o | Out-Null
+        (Get-Content $PriCfg -Raw) -replace '(?s)<packaging>.*?</packaging>', '' | Set-Content $PriCfg -Encoding UTF8
         $outPri = & $MakePri new /pr $StageDir /cf $PriCfg /mn (Join-Path $StageDir 'AppxManifest.xml') /of (Join-Path $StageDir 'resources.pri') /o 2>&1
         Remove-Item $PriCfg -Force -ErrorAction SilentlyContinue
         if ($LASTEXITCODE -ne 0) {

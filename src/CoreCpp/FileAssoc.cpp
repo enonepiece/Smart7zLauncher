@@ -551,15 +551,24 @@ namespace smart7z
         fs::remove_all(stageDir, ec);
         fs::create_directories(assetsDir, ec);
 
+        auto extractAllAssets = [&](const std::wstring& targetDir) -> bool {
+            return ExtractRcDataToFile(302, targetDir + L"\\StoreLogo.png") &&
+                   ExtractRcDataToFile(303, targetDir + L"\\Square44x44Logo.png") &&
+                   ExtractRcDataToFile(305, targetDir + L"\\Square44x44Logo.scale-150.png") &&
+                   ExtractRcDataToFile(306, targetDir + L"\\Square44x44Logo.scale-200.png") &&
+                   ExtractRcDataToFile(307, targetDir + L"\\Square44x44Logo.targetsize-32_altform-unplated.png") &&
+                   ExtractRcDataToFile(308, targetDir + L"\\Square44x44Logo.targetsize-48_altform-unplated.png") &&
+                   ExtractRcDataToFile(309, targetDir + L"\\Square44x44Logo.targetsize-64_altform-unplated.png") &&
+                   ExtractRcDataToFile(310, targetDir + L"\\Square44x44Logo.targetsize-96_altform-unplated.png") &&
+                   ExtractRcDataToFile(311, targetDir + L"\\Square44x44Logo.targetsize-256_altform-unplated.png") &&
+                   ExtractRcDataToFile(304, targetDir + L"\\Square150x150Logo.png") &&
+                   ExtractRcDataToFile(312, targetDir + L"\\Square150x150Logo.scale-150.png") &&
+                   ExtractRcDataToFile(313, targetDir + L"\\Square150x150Logo.scale-200.png");
+        };
+
         const bool extracted =
             ExtractRcDataToFile(301, stageDir + L"\\AppxManifest.xml") &&
-            ExtractRcDataToFile(302, assetsDir + L"\\StoreLogo.png") &&
-            ExtractRcDataToFile(303, assetsDir + L"\\Square44x44Logo.png") &&
-            ExtractRcDataToFile(303, assetsDir + L"\\Square44x44Logo.scale-200.png") &&
-            ExtractRcDataToFile(303, assetsDir + L"\\Square44x44Logo.targetsize-256_altform-unplated.png") &&
-            ExtractRcDataToFile(303, assetsDir + L"\\Square44x44Logo.targetsize-48_altform-unplated.png") &&
-            ExtractRcDataToFile(304, assetsDir + L"\\Square150x150Logo.png") &&
-            ExtractRcDataToFile(304, assetsDir + L"\\Square150x150Logo.scale-200.png");
+            extractAllAssets(assetsDir);
 
         if (!extracted)
         {
@@ -572,13 +581,7 @@ namespace smart7z
         fs::create_directories(distAssetsDir, ec);
         if (!ec)
         {
-            ExtractRcDataToFile(302, distAssetsDir + L"\\StoreLogo.png");
-            ExtractRcDataToFile(303, distAssetsDir + L"\\Square44x44Logo.png");
-            ExtractRcDataToFile(303, distAssetsDir + L"\\Square44x44Logo.scale-200.png");
-            ExtractRcDataToFile(303, distAssetsDir + L"\\Square44x44Logo.targetsize-256_altform-unplated.png");
-            ExtractRcDataToFile(303, distAssetsDir + L"\\Square44x44Logo.targetsize-48_altform-unplated.png");
-            ExtractRcDataToFile(304, distAssetsDir + L"\\Square150x150Logo.png");
-            ExtractRcDataToFile(304, distAssetsDir + L"\\Square150x150Logo.scale-200.png");
+            extractAllAssets(distAssetsDir);
         }
 
         const std::wstring msixPath = std::wstring(tempDir) + L"Smart7zSparse.msix";
@@ -627,6 +630,7 @@ namespace smart7z
             L"if (Test-Path $MakePri) {\n"
             L"    $priCfg = Join-Path $env:TEMP 'Smart7zPriConfig.xml'\n"
             L"    & $MakePri createconfig /cf $priCfg /dq zh-TW /o | Out-Null\n"
+            L"    (Get-Content $priCfg -Raw) -replace '(?s)<packaging>.*?</packaging>', '' | Set-Content $priCfg -Encoding UTF8\n"
             L"    $outPri = & $MakePri new /pr '" + sDir + L"' /cf $priCfg /mn '" + sDir + L"\\AppxManifest.xml' /of '" + sDir + L"\\resources.pri' /o 2>&1\n"
             L"    Remove-Item $priCfg -Force -ErrorAction SilentlyContinue\n"
             L"    if ($LASTEXITCODE -ne 0) {\n"

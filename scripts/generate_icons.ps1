@@ -52,18 +52,18 @@ function Render-FluentArchiveBitmap(
 
     # Soft drop shadow
     if ($size -ge 24) {
-        $shadowPath = New-RoundedRectPath (24 * $s) (30 * $s) (208 * $s) (208 * $s) (46 * $s)
+        $shadowPath = New-RoundedRectPath (14 * $s) (20 * $s) (228 * $s) (228 * $s) (50 * $s)
         $shadowBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(46, 10, 20, 40))
         $g.FillPath($shadowBrush, $shadowPath)
         $shadowBrush.Dispose(); $shadowPath.Dispose()
     }
 
-    # Main rounded squircle body with 3-stop gradient
-    $bodyX = 24 * $s
-    $bodyY = 20 * $s
-    $bodyW = 208 * $s
-    $bodyH = 208 * $s
-    $bodyR = 46 * $s
+    # Main rounded squircle body with 3-stop gradient (tight margin for crisp Start Menu scaling)
+    $bodyX = 14 * $s
+    $bodyY = 12 * $s
+    $bodyW = 228 * $s
+    $bodyH = 228 * $s
+    $bodyR = 50 * $s
     $bodyPath = New-RoundedRectPath $bodyX $bodyY $bodyW $bodyH $bodyR
 
     $gradBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
@@ -275,12 +275,22 @@ foreach ($fmt in $formats) {
     Write-MultiResIco $outIco $icoSizes $fmt
 }
 
-# 3. Generate high-DPI Sparse Package PNG assets (crisp at 100%-200% scaling & Search preview)
-foreach ($entry in @(
-    @{ Name = 'StoreLogo.png'; Size = 200 },
-    @{ Name = 'Square44x44Logo.png'; Size = 256 },
-    @{ Name = 'Square150x150Logo.png'; Size = 300 }
-)) {
+# 3. Generate exact-pixel Sparse Package PNG assets (crisp at 100%-200% scaling & Start Menu Search)
+$packagePngs = @(
+    @{ Name = 'StoreLogo.png';                                 Size = 200 },
+    @{ Name = 'Square44x44Logo.png';                           Size = 44  },
+    @{ Name = 'Square44x44Logo.scale-150.png';                 Size = 66  },
+    @{ Name = 'Square44x44Logo.scale-200.png';                 Size = 88  },
+    @{ Name = 'Square44x44Logo.targetsize-32_altform-unplated.png';  Size = 32  },
+    @{ Name = 'Square44x44Logo.targetsize-48_altform-unplated.png';  Size = 48  },
+    @{ Name = 'Square44x44Logo.targetsize-64_altform-unplated.png';  Size = 64  },
+    @{ Name = 'Square44x44Logo.targetsize-96_altform-unplated.png';  Size = 96  },
+    @{ Name = 'Square44x44Logo.targetsize-256_altform-unplated.png'; Size = 256 },
+    @{ Name = 'Square150x150Logo.png';                         Size = 150 },
+    @{ Name = 'Square150x150Logo.scale-150.png';               Size = 225 },
+    @{ Name = 'Square150x150Logo.scale-200.png';               Size = 300 }
+)
+foreach ($entry in $packagePngs) {
     $bmp = Render-FluentArchiveBitmap `
         -size $entry.Size `
         -label $mainTheme.Label `
@@ -291,4 +301,4 @@ foreach ($entry in @(
     $bmp.Dispose()
 }
 
-Write-Host "Generated main icon, $($formats.Count) format icons, and 3 package PNG assets successfully." -ForegroundColor Green
+Write-Host "Generated main icon, $($formats.Count) format icons, and $($packagePngs.Count) package PNG assets successfully." -ForegroundColor Green
