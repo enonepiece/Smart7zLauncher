@@ -157,6 +157,17 @@ try {
     Write-Host "[5/5] Registering Sparse Package with ExternalLocation: $DistDir" -ForegroundColor Yellow
     Add-AppxPackage -Path $MsixPath -ExternalLocation $DistDir
 
+    # Create/update standard Win32 Start Menu shortcut for crisp native .ico in Windows 11 Search
+    $ShortcutPath = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Smart7zLauncher.lnk'
+    $WshShell = New-Object -ComObject WScript.Shell
+    $Shortcut = $WshShell.CreateShortcut($ShortcutPath)
+    $Shortcut.TargetPath = $LauncherExe
+    $Shortcut.WorkingDirectory = $DistDir
+    $Shortcut.IconLocation = "$LauncherExe,0"
+    $Shortcut.Description = 'Smart7zLauncher'
+    $Shortcut.Save()
+    Write-Host "  Start Menu shortcut created: $ShortcutPath" -ForegroundColor Green
+
     Write-Host ''
     Write-Host 'Installation complete!' -ForegroundColor Green
     Write-Host 'Restarting Windows Explorer (explorer.exe) is recommended for the new menu to appear immediately.'

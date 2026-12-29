@@ -58,6 +58,55 @@ namespace smart7z
             return ok && written == size;
         }
 
+        std::wstring GetStartMenuShortcutPath()
+        {
+            PWSTR folder = nullptr;
+            if (FAILED(SHGetKnownFolderPath(FOLDERID_Programs, 0, nullptr, &folder)) || !folder)
+                return {};
+            std::wstring path = std::wstring(folder) + L"\\Smart7zLauncher.lnk";
+            CoTaskMemFree(folder);
+            return path;
+        }
+
+        void CreateStartMenuShortcut(const std::wstring& exePath)
+        {
+            const std::wstring lnkPath = GetStartMenuShortcutPath();
+            if (lnkPath.empty() || exePath.empty())
+                return;
+
+            const HRESULT hrInit = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            const bool needUninit = SUCCEEDED(hrInit);
+
+            IShellLinkW* psl = nullptr;
+            if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, reinterpret_cast<void**>(&psl))) && psl)
+            {
+                psl->SetPath(exePath.c_str());
+                psl->SetWorkingDirectory(GetParentDir(exePath).c_str());
+                psl->SetIconLocation(exePath.c_str(), 0);
+                psl->SetDescription(L"Smart7zLauncher - Windows 11 智慧解壓縮啟動器");
+
+                IPersistFile* ppf = nullptr;
+                if (SUCCEEDED(psl->QueryInterface(IID_IPersistFile, reinterpret_cast<void**>(&ppf))) && ppf)
+                {
+                    ppf->Save(lnkPath.c_str(), TRUE);
+                    ppf->Release();
+                }
+                psl->Release();
+            }
+
+            if (needUninit)
+                CoUninitialize();
+        }
+
+        void RemoveStartMenuShortcut()
+        {
+            const std::wstring lnkPath = GetStartMenuShortcutPath();
+            if (lnkPath.empty())
+                return;
+            std::error_code ec;
+            fs::remove(lnkPath, ec);
+        }
+
         void SetRegString(HKEY root, const std::wstring& subKey, const wchar_t* name, const std::wstring& value)
         {
             HKEY hKey = nullptr;
@@ -673,6 +722,8 @@ namespace smart7z
             return false;
         }
 
+        CreateStartMenuShortcut(exeBuf);
+
         const int reply = MessageBoxW(
             owner,
             L"Windows 11 第一層右鍵選單（Sparse Package）已註冊成功！\n\n是否立即重新啟動檔案總管 (explorer.exe) 以立即套用？",
@@ -710,6 +761,8 @@ namespace smart7z
             }
             return false;
         }
+
+        RemoveStartMenuShortcut();
 
         MessageBoxW(
             owner,

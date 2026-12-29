@@ -24,6 +24,13 @@ if ($Packages) {
     Write-Host "Package '$PackageName' is not currently registered." -ForegroundColor DarkGray
 }
 
+# Remove Win32 Start Menu shortcut if present
+$ShortcutPath = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Smart7zLauncher.lnk'
+if (Test-Path -LiteralPath $ShortcutPath) {
+    Write-Host "Removing Start Menu shortcut: $ShortcutPath" -ForegroundColor Yellow
+    Remove-Item -LiteralPath $ShortcutPath -Force -ErrorAction SilentlyContinue
+}
+
 # Remove test certificates from TrustedPeople and CurrentUser\My
 foreach ($storePath in @('Cert:\LocalMachine\TrustedPeople', 'Cert:\CurrentUser\My')) {
     $certs = Get-ChildItem -Path $storePath -ErrorAction SilentlyContinue |
