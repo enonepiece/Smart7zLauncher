@@ -12,7 +12,7 @@
   <Identity
     Name="Smart7zLauncher.ShellExt"
     Publisher="CN=Smart7zLauncherDev"
-    Version="2.0.5.1"
+    Version="2.0.5.2"
     ProcessorArchitecture="x64" />
 
   <Properties>

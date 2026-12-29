@@ -193,7 +193,7 @@ namespace smart7z
             sei.cbSize = sizeof(sei);
             sei.fMask = SEE_MASK_NOCLOSEPROCESS;
             sei.lpFile = L"taskkill.exe";
-            sei.lpParameters = L"/F /IM explorer.exe";
+            sei.lpParameters = L"/F /IM explorer.exe /IM SearchHost.exe /IM StartMenuExperienceHost.exe";
             sei.nShow = SW_HIDE;
             if (ShellExecuteExW(&sei) && sei.hProcess)
             {
@@ -552,18 +552,17 @@ namespace smart7z
         fs::create_directories(assetsDir, ec);
 
         auto extractAllAssets = [&](const std::wstring& targetDir) -> bool {
+            // Only emit 256px/300px master PNGs so Windows 11 Search never picks 32/48px and upscales
             return ExtractRcDataToFile(302, targetDir + L"\\StoreLogo.png") &&
                    ExtractRcDataToFile(303, targetDir + L"\\Square44x44Logo.png") &&
-                   ExtractRcDataToFile(305, targetDir + L"\\Square44x44Logo.scale-150.png") &&
-                   ExtractRcDataToFile(306, targetDir + L"\\Square44x44Logo.scale-200.png") &&
-                   ExtractRcDataToFile(307, targetDir + L"\\Square44x44Logo.targetsize-32_altform-unplated.png") &&
-                   ExtractRcDataToFile(308, targetDir + L"\\Square44x44Logo.targetsize-48_altform-unplated.png") &&
-                   ExtractRcDataToFile(309, targetDir + L"\\Square44x44Logo.targetsize-64_altform-unplated.png") &&
-                   ExtractRcDataToFile(310, targetDir + L"\\Square44x44Logo.targetsize-96_altform-unplated.png") &&
-                   ExtractRcDataToFile(311, targetDir + L"\\Square44x44Logo.targetsize-256_altform-unplated.png") &&
+                   ExtractRcDataToFile(303, targetDir + L"\\Square44x44Logo.scale-100.png") &&
+                   ExtractRcDataToFile(303, targetDir + L"\\Square44x44Logo.scale-150.png") &&
+                   ExtractRcDataToFile(303, targetDir + L"\\Square44x44Logo.scale-200.png") &&
+                   ExtractRcDataToFile(303, targetDir + L"\\Square44x44Logo.targetsize-256.png") &&
+                   ExtractRcDataToFile(303, targetDir + L"\\Square44x44Logo.targetsize-256_altform-unplated.png") &&
                    ExtractRcDataToFile(304, targetDir + L"\\Square150x150Logo.png") &&
-                   ExtractRcDataToFile(312, targetDir + L"\\Square150x150Logo.scale-150.png") &&
-                   ExtractRcDataToFile(313, targetDir + L"\\Square150x150Logo.scale-200.png");
+                   ExtractRcDataToFile(304, targetDir + L"\\Square150x150Logo.scale-150.png") &&
+                   ExtractRcDataToFile(304, targetDir + L"\\Square150x150Logo.scale-200.png");
         };
 
         const bool extracted =
@@ -578,6 +577,8 @@ namespace smart7z
 
         // Also deploy Assets next to Smart7zLauncher.exe (ExternalLocation) so Start Menu / Search can resolve icons
         const std::wstring distAssetsDir = distDir + L"\\Assets";
+        fs::remove_all(distAssetsDir, ec);
+        ec.clear();
         fs::create_directories(distAssetsDir, ec);
         if (!ec)
         {

@@ -277,20 +277,11 @@ foreach ($fmt in $formats) {
     Write-MultiResIco $outIco $icoSizes $fmt
 }
 
-# 3. Generate supersampled & exact-pixel Sparse Package PNG assets (crisp at 100%-200% scaling & Search preview)
+# 3. Generate high-res master Sparse Package PNG assets only (prevents Windows 11 Search from picking 32/48px and upscaling)
 $packagePngs = @(
-    @{ Name = 'StoreLogo.png';                                 Size = 200 },
-    @{ Name = 'Square44x44Logo.png';                           Size = 128 },
-    @{ Name = 'Square44x44Logo.scale-150.png';                 Size = 192 },
-    @{ Name = 'Square44x44Logo.scale-200.png';                 Size = 256 },
-    @{ Name = 'Square44x44Logo.targetsize-32_altform-unplated.png';  Size = 32  },
-    @{ Name = 'Square44x44Logo.targetsize-48_altform-unplated.png';  Size = 48  },
-    @{ Name = 'Square44x44Logo.targetsize-64_altform-unplated.png';  Size = 64  },
-    @{ Name = 'Square44x44Logo.targetsize-96_altform-unplated.png';  Size = 96  },
-    @{ Name = 'Square44x44Logo.targetsize-256_altform-unplated.png'; Size = 256 },
-    @{ Name = 'Square150x150Logo.png';                         Size = 150 },
-    @{ Name = 'Square150x150Logo.scale-150.png';               Size = 225 },
-    @{ Name = 'Square150x150Logo.scale-200.png';               Size = 300 }
+    @{ Name = 'StoreLogo.png';         Size = 200 },
+    @{ Name = 'Square44x44Logo.png';   Size = 256 },
+    @{ Name = 'Square150x150Logo.png'; Size = 300 }
 )
 foreach ($entry in $packagePngs) {
     $bmp = Render-FluentArchiveBitmap `

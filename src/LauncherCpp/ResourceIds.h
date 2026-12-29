@@ -18,12 +18,3 @@
 #define IDR_PNG_STORE      302
 #define IDR_PNG_44         303
 #define IDR_PNG_150        304
-#define IDR_PNG_44_S150    305
-#define IDR_PNG_44_S200    306
-#define IDR_PNG_44_T32     307
-#define IDR_PNG_44_T48     308
-#define IDR_PNG_44_T64     309
-#define IDR_PNG_44_T96     310
-#define IDR_PNG_44_T256    311
-#define IDR_PNG_150_S150   312
-#define IDR_PNG_150_S200   313
