@@ -45,25 +45,25 @@ function Render-FluentArchiveBitmap(
     $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
     $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
     $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
-    $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+    $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAlias
     $g.Clear([System.Drawing.Color]::Transparent)
 
     $s = $size / 256.0
 
     # Soft drop shadow
     if ($size -ge 24) {
-        $shadowPath = New-RoundedRectPath (14 * $s) (20 * $s) (228 * $s) (228 * $s) (50 * $s)
+        $shadowPath = New-RoundedRectPath (12 * $s) (18 * $s) (232 * $s) (232 * $s) (52 * $s)
         $shadowBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(46, 10, 20, 40))
         $g.FillPath($shadowBrush, $shadowPath)
         $shadowBrush.Dispose(); $shadowPath.Dispose()
     }
 
     # Main rounded squircle body with 3-stop gradient (tight margin for crisp Start Menu scaling)
-    $bodyX = 14 * $s
-    $bodyY = 12 * $s
-    $bodyW = 228 * $s
-    $bodyH = 228 * $s
-    $bodyR = 50 * $s
+    $bodyX = 12 * $s
+    $bodyY = 10 * $s
+    $bodyW = 232 * $s
+    $bodyH = 232 * $s
+    $bodyR = 52 * $s
     $bodyPath = New-RoundedRectPath $bodyX $bodyY $bodyW $bodyH $bodyR
 
     $gradBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
@@ -79,15 +79,17 @@ function Render-FluentArchiveBitmap(
     $g.FillPath($gradBrush, $bodyPath)
     $gradBrush.Dispose()
 
-    # Subtle top glass sheen clipped to body
+    # Subtle top glass sheen clipped to body (TileFlipXY prevents 1px bottom wrap seam)
     $g.SetClip($bodyPath)
-    $sheenRect = [System.Drawing.RectangleF]::new($bodyX, $bodyY, $bodyW, $bodyH * 0.46)
+    $sheenH = $bodyH * 0.48
+    $sheenRect = [System.Drawing.RectangleF]::new($bodyX, $bodyY, $bodyW, $sheenH)
     $sheenBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
         [System.Drawing.PointF]::new($bodyX, $bodyY),
-        [System.Drawing.PointF]::new($bodyX, $bodyY + $bodyH * 0.46),
+        [System.Drawing.PointF]::new($bodyX, $bodyY + $sheenH),
         [System.Drawing.Color]::FromArgb(62, 255, 255, 255),
         [System.Drawing.Color]::FromArgb(0, 255, 255, 255)
     )
+    $sheenBrush.WrapMode = [System.Drawing.Drawing2D.WrapMode]::TileFlipXY
     $g.FillRectangle($sheenBrush, $sheenRect)
     $sheenBrush.Dispose()
     $g.ResetClip()
@@ -99,36 +101,36 @@ function Render-FluentArchiveBitmap(
     $bodyPath.Dispose()
 
     # Zipper track (centered slightly left for balanced badge composition)
-    $zipCenterX = 104 * $s
-    $trackW = [Math]::Max(1.5, 6 * $s)
-    $trackBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(88, 0, 0, 0))
-    $g.FillRectangle($trackBrush, $zipCenterX - ($trackW / 2), 20 * $s, $trackW, 184 * $s)
+    $zipCenterX = 98 * $s
+    $trackW = [Math]::Max(2.0, 8 * $s)
+    $trackBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(96, 0, 0, 0))
+    $g.FillRectangle($trackBrush, $zipCenterX - ($trackW / 2), 10 * $s, $trackW, 186 * $s)
     $trackBrush.Dispose()
 
-    # Metallic silver zipper teeth
-    $toothW = 16 * $s
-    $toothH = [Math]::Max(1.2, 8.5 * $s)
-    $toothLight = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(245, 238, 242, 248))
-    $toothShade = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(215, 196, 206, 220))
-    $numTeeth = if ($size -le 20) { 6 } else { 8 }
+    # Metallic silver zipper teeth (bolder 6-tooth rhythm for razor-sharp small-size legibility)
+    $toothW = 20 * $s
+    $toothH = [Math]::Max(2.0, 12 * $s)
+    $toothLight = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 248, 250, 255))
+    $toothShade = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(240, 218, 228, 242))
+    $numTeeth = 6
     for ($i = 0; $i -lt $numTeeth; $i++) {
-        $ty = (28 + $i * 15) * $s
+        $ty = (24 + $i * 19) * $s
         if ($i % 2 -eq 0) {
-            $tp = New-RoundedRectPath ($zipCenterX - $toothW + 2 * $s) $ty $toothW $toothH (2.5 * $s)
+            $tp = New-RoundedRectPath ($zipCenterX - $toothW + 2 * $s) $ty $toothW $toothH (3.0 * $s)
             $g.FillPath($toothLight, $tp); $tp.Dispose()
         } else {
-            $tp = New-RoundedRectPath ($zipCenterX - 2 * $s) $ty $toothW $toothH (2.5 * $s)
+            $tp = New-RoundedRectPath ($zipCenterX - 2 * $s) $ty $toothW $toothH (3.0 * $s)
             $g.FillPath($toothShade, $tp); $tp.Dispose()
         }
     }
     $toothLight.Dispose(); $toothShade.Dispose()
 
     # Golden-amber zipper slider & pull tab
-    $sliderW = 30 * $s
-    $sliderH = 26 * $s
+    $sliderW = 34 * $s
+    $sliderH = 28 * $s
     $sliderX = $zipCenterX - ($sliderW / 2)
-    $sliderY = 138 * $s
-    $sliderPath = New-RoundedRectPath $sliderX $sliderY $sliderW $sliderH (6 * $s)
+    $sliderY = 136 * $s
+    $sliderPath = New-RoundedRectPath $sliderX $sliderY $sliderW $sliderH (7 * $s)
     $sliderBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
         [System.Drawing.PointF]::new($sliderX, $sliderY),
         [System.Drawing.PointF]::new($sliderX, $sliderY + $sliderH + 46 * $s),
@@ -138,20 +140,20 @@ function Render-FluentArchiveBitmap(
     $g.FillPath($sliderBrush, $sliderPath)
     $sliderPath.Dispose()
 
-    $pullW = 24 * $s
-    $pullH = 44 * $s
+    $pullW = 28 * $s
+    $pullH = 46 * $s
     $pullX = $zipCenterX - ($pullW / 2)
     $pullY = $sliderY + $sliderH - 4 * $s
-    $pullPath = New-RoundedRectPath $pullX $pullY $pullW $pullH (8 * $s)
+    $pullPath = New-RoundedRectPath $pullX $pullY $pullW $pullH (9 * $s)
     $g.FillPath($sliderBrush, $pullPath)
-    $pullBorder = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(160, 146, 64, 14), [Math]::Max(1.0, 2.0 * $s))
+    $pullBorder = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(180, 146, 64, 14), [Math]::Max(1.0, 2.2 * $s))
     $g.DrawPath($pullBorder, $pullPath)
     $pullBorder.Dispose(); $pullPath.Dispose(); $sliderBrush.Dispose()
 
     # Hole cutout inside pull tab
     if ($size -ge 24) {
-        $holePath = New-RoundedRectPath ($zipCenterX - 5 * $s) ($pullY + 21 * $s) (10 * $s) (12 * $s) (4 * $s)
-        $holeBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(225, $cBot.R, $cBot.G, $cBot.B))
+        $holePath = New-RoundedRectPath ($zipCenterX - 6 * $s) ($pullY + 21 * $s) (12 * $s) (14 * $s) (4.5 * $s)
+        $holeBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(230, $cBot.R, $cBot.G, $cBot.B))
         $g.FillPath($holeBrush, $holePath)
         $holeBrush.Dispose(); $holePath.Dispose()
     }
@@ -159,15 +161,15 @@ function Render-FluentArchiveBitmap(
     # Bottom-right modern format badge pill (rendered at >= 20px for crisp legibility)
     if ($size -ge 20) {
         $isLong = $label.Length -ge 3
-        $badgeW = if ($isLong) { 126 * $s } else { 104 * $s }
-        $badgeH = 58 * $s
-        $badgeX = if ($isLong) { 118 * $s } else { 138 * $s }
-        $badgeY = 176 * $s
-        $badgeR = 16 * $s
+        $badgeW = if ($isLong) { 134 * $s } else { 112 * $s }
+        $badgeH = 66 * $s
+        $badgeX = if ($isLong) { 112 * $s } else { 134 * $s }
+        $badgeY = 172 * $s
+        $badgeR = 18 * $s
 
         # Badge shadow
         $bShadow = New-RoundedRectPath $badgeX ($badgeY + 4 * $s) $badgeW $badgeH $badgeR
-        $bShadowBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(80, 0, 0, 0))
+        $bShadowBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(88, 0, 0, 0))
         $g.FillPath($bShadowBrush, $bShadow)
         $bShadowBrush.Dispose(); $bShadow.Dispose()
 
@@ -179,11 +181,11 @@ function Render-FluentArchiveBitmap(
             $badgeBot
         )
         $g.FillPath($badgeBrush, $badgePath)
-        $badgePen = New-Object System.Drawing.Pen($badgeBorder, [Math]::Max(1.0, 2.5 * $s))
+        $badgePen = New-Object System.Drawing.Pen($badgeBorder, [Math]::Max(1.2, 2.8 * $s))
         $g.DrawPath($badgePen, $badgePath)
         $badgePen.Dispose(); $badgeBrush.Dispose(); $badgePath.Dispose()
 
-        $fontSize = [float]($(if ($isLong) { 33 } else { 37 }) * $s)
+        $fontSize = [float]($(if ($isLong) { 36 } else { 42 }) * $s)
         $font = New-Object System.Drawing.Font('Segoe UI', $fontSize, [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
         $sf = New-Object System.Drawing.StringFormat
         $sf.Alignment = [System.Drawing.StringAlignment]::Center
@@ -275,12 +277,12 @@ foreach ($fmt in $formats) {
     Write-MultiResIco $outIco $icoSizes $fmt
 }
 
-# 3. Generate exact-pixel Sparse Package PNG assets (crisp at 100%-200% scaling & Start Menu Search)
+# 3. Generate supersampled & exact-pixel Sparse Package PNG assets (crisp at 100%-200% scaling & Search preview)
 $packagePngs = @(
     @{ Name = 'StoreLogo.png';                                 Size = 200 },
-    @{ Name = 'Square44x44Logo.png';                           Size = 44  },
-    @{ Name = 'Square44x44Logo.scale-150.png';                 Size = 66  },
-    @{ Name = 'Square44x44Logo.scale-200.png';                 Size = 88  },
+    @{ Name = 'Square44x44Logo.png';                           Size = 128 },
+    @{ Name = 'Square44x44Logo.scale-150.png';                 Size = 192 },
+    @{ Name = 'Square44x44Logo.scale-200.png';                 Size = 256 },
     @{ Name = 'Square44x44Logo.targetsize-32_altform-unplated.png';  Size = 32  },
     @{ Name = 'Square44x44Logo.targetsize-48_altform-unplated.png';  Size = 48  },
     @{ Name = 'Square44x44Logo.targetsize-64_altform-unplated.png';  Size = 64  },
