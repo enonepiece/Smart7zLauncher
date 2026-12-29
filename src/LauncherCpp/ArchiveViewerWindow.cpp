@@ -159,6 +159,44 @@ namespace smart7z::ui
             return iconIdx;
         }
 
+        const std::wstring& GetSystemFileTypeName(const std::wstring& fileName, bool isDir)
+        {
+            static std::wstring s_dirType;
+            static std::unordered_map<std::wstring, std::wstring> s_extTypeCache;
+
+            if (isDir)
+            {
+                if (s_dirType.empty())
+                {
+                    SHFILEINFOW sfi{};
+                    if (SHGetFileInfoW(L"folder", FILE_ATTRIBUTE_DIRECTORY, &sfi, sizeof(sfi),
+                            SHGFI_TYPENAME | SHGFI_USEFILEATTRIBUTES) && sfi.szTypeName[0] != L'\0')
+                        s_dirType = sfi.szTypeName;
+                    else
+                        s_dirType = L"檔案資料夾";
+                }
+                return s_dirType;
+            }
+
+            const std::wstring ext = GetExtensionLower(fileName);
+            auto it = s_extTypeCache.find(ext);
+            if (it != s_extTypeCache.end())
+                return it->second;
+
+            SHFILEINFOW sfi{};
+            const std::wstring probe = ext.empty() ? L"file" : (L"x" + ext);
+            std::wstring typeName;
+            if (SHGetFileInfoW(probe.c_str(), FILE_ATTRIBUTE_NORMAL, &sfi, sizeof(sfi),
+                    SHGFI_TYPENAME | SHGFI_USEFILEATTRIBUTES) && sfi.szTypeName[0] != L'\0')
+                typeName = sfi.szTypeName;
+            else
+                typeName = L"檔案";
+
+            return s_extTypeCache.emplace(ext, std::move(typeName)).first->second;
+        }
+
+        constexpr int kListColumnCount = 7;
+
         bool ContainsIgnoreCaseAscii(std::wstring_view hay, std::wstring_view needleLower)
         {
             if (needleLower.empty()) return true;
@@ -1241,14 +1279,15 @@ namespace smart7z::ui
                     ListView_SetImageList(m_hList, m_sysImageList, LVSIL_SMALL);
 
                 const struct { const wchar_t* name; int w; int fmt; } cols[] = {
-                    { L"名稱", 320, LVCFMT_LEFT },
-                    { L"大小", 96, LVCFMT_RIGHT },
-                    { L"壓縮大小", 96, LVCFMT_RIGHT },
-                    { L"修改日期", 148, LVCFMT_LEFT },
-                    { L"屬性", 76, LVCFMT_CENTER },
-                    { L"CRC", 92, LVCFMT_CENTER }
+                    { L"名稱", 300, LVCFMT_LEFT },
+                    { L"類型", 116, LVCFMT_LEFT },
+                    { L"大小", 92, LVCFMT_RIGHT },
+                    { L"壓縮大小", 92, LVCFMT_RIGHT },
+                    { L"修改日期", 144, LVCFMT_LEFT },
+                    { L"屬性", 72, LVCFMT_CENTER },
+                    { L"CRC", 88, LVCFMT_CENTER }
                 };
-                for (int i = 0; i < 6; ++i)
+                for (int i = 0; i < kListColumnCount; ++i)
                 {
                     LVCOLUMNW col{};
                     col.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_FMT;
@@ -1365,7 +1404,7 @@ namespace smart7z::ui
                 SendMessageW(m_hBtnSmartExtract, WM_SETFONT, reinterpret_cast<WPARAM>(m_hFontBold), TRUE);
                 TreeView_SetItemHeight(m_hTree, ScalePx(26, m_dpi));
 
-                for (int i = 0; i < 6; ++i)
+                for (int i = 0; i < kListColumnCount; ++i)
                 {
                     const int curW = ListView_GetColumnWidth(m_hList, i);
                     ListView_SetColumnWidth(m_hList, i, std::max(ScalePx(48, m_dpi), static_cast<int>(curW * ratio)));
@@ -1694,11 +1733,12 @@ namespace smart7z::ui
                     int cmp = 0;
                     switch (m_sortCol)
                     {
-                    case 1: cmp = (ea.size < eb.size) ? -1 : (ea.size > eb.size ? 1 : 0); break;
-                    case 2: cmp = (ea.packedSize < eb.packedSize) ? -1 : (ea.packedSize > eb.packedSize ? 1 : 0); break;
-                    case 3: cmp = _wcsicmp(ea.modified.c_str(), eb.modified.c_str()); break;
-                    case 4: cmp = _wcsicmp(ea.attributes.c_str(), eb.attributes.c_str()); break;
-                    case 5: cmp = _wcsicmp(ea.crc.c_str(), eb.crc.c_str()); break;
+                    case 1: cmp = StrCmpLogicalW(GetSystemFileTypeName(ea.name, ea.isDirectory).c_str(), GetSystemFileTypeName(eb.name, eb.isDirectory).c_str()); break;
+                    case 2: cmp = (ea.size < eb.size) ? -1 : (ea.size > eb.size ? 1 : 0); break;
+                    case 3: cmp = (ea.packedSize < eb.packedSize) ? -1 : (ea.packedSize > eb.packedSize ? 1 : 0); break;
+                    case 4: cmp = _wcsicmp(ea.modified.c_str(), eb.modified.c_str()); break;
+                    case 5: cmp = _wcsicmp(ea.attributes.c_str(), eb.attributes.c_str()); break;
+                    case 6: cmp = _wcsicmp(ea.crc.c_str(), eb.crc.c_str()); break;
                     default: cmp = StrCmpLogicalW(ea.name.c_str(), eb.name.c_str()); break;
                     }
                     if (cmp == 0 && m_sortCol != 0)
@@ -2729,18 +2769,21 @@ namespace smart7z::ui
                                             text += L" *";
                                         break;
                                     case 1:
-                                        if (!e.isDirectory) text = FormatBytes(e.size);
+                                        text = GetSystemFileTypeName(e.name, e.isDirectory);
                                         break;
                                     case 2:
-                                        if (!e.isDirectory) text = FormatBytes(e.packedSize);
+                                        if (!e.isDirectory) text = FormatBytes(e.size);
                                         break;
                                     case 3:
-                                        text = e.modified;
+                                        if (!e.isDirectory) text = FormatBytes(e.packedSize);
                                         break;
                                     case 4:
-                                        text = e.isDirectory ? L"資料夾" : (e.isEncrypted ? (e.attributes + L" *") : e.attributes);
+                                        text = e.modified;
                                         break;
                                     case 5:
+                                        text = e.isDirectory ? L"資料夾" : (e.isEncrypted ? (e.attributes + L" *") : e.attributes);
+                                        break;
+                                    case 6:
                                         if (!e.isDirectory) text = e.crc;
                                         break;
                                     default:
