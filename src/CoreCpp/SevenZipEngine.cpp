@@ -501,12 +501,32 @@ namespace smart7z
     {
         std::wstring out;
         out.reserve(password.size());
-        for (wchar_t ch : password)
+        size_t i = 0;
+        while (i < password.size())
         {
-            if (ch == L'"')
-                out.append(L"\\\"");
+            size_t bs = 0;
+            while (i < password.size() && password[i] == L'\\')
+            {
+                ++bs;
+                ++i;
+            }
+            if (i == password.size())
+            {
+                // Double trailing backslashes so they don't escape the closing quote
+                out.append(bs * 2, L'\\');
+                break;
+            }
+            if (password[i] == L'"')
+            {
+                out.append(bs * 2 + 1, L'\\');
+                out.push_back(L'"');
+            }
             else
-                out.push_back(ch);
+            {
+                out.append(bs, L'\\');
+                out.push_back(password[i]);
+            }
+            ++i;
         }
         return out;
     }

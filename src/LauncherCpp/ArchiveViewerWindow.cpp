@@ -1096,6 +1096,35 @@ namespace smart7z::ui
                    ext == L".gz" || ext == L".xz" || ext == L".bz2" || ext == L".iso" || ext == L".001";
         }
 
+        bool IsSafeArchiveFileName(const std::wstring& name)
+        {
+            if (name.empty() || name == L"." || name == L"..")
+                return false;
+            for (wchar_t ch : name)
+            {
+                if (ch < 0x20 || ch == L'/' || ch == L'\\' || ch == L':')
+                    return false;
+            }
+            return true;
+        }
+
+        bool IsDangerousExecutableExt(const std::wstring& name)
+        {
+            static const wchar_t* const kDangerousExts[] = {
+                L".exe", L".bat", L".cmd", L".com", L".msi", L".msp",
+                L".vbs", L".vbe", L".js", L".jse", L".wsf", L".wsh",
+                L".ps1", L".scr", L".pif", L".lnk", L".hta", L".reg",
+                L".cpl", L".jar"
+            };
+            const std::wstring ext = GetExtensionLower(name);
+            for (const wchar_t* d : kDangerousExts)
+            {
+                if (ext == d)
+                    return true;
+            }
+            return false;
+        }
+
         std::wstring NormalizeArchiveSubFolder(std::wstring s)
         {
             for (wchar_t& ch : s)
@@ -1839,17 +1868,29 @@ namespace smart7z::ui
                 }
 
                 std::vector<const ArchiveEntry*> files;
+                std::vector<std::wstring> dangerousNames;
                 bool hasEncrypted = false;
                 int64_t totalBytes = 0;
                 for (size_t idx : sel)
                 {
                     const auto& e = m_entries[idx];
                     if (e.isDirectory) continue;
+                    if (!IsSafeArchiveFileName(e.name)) continue;
                     files.push_back(&e);
+                    if (IsDangerousExecutableExt(e.name)) dangerousNames.push_back(e.name);
                     if (e.isEncrypted) hasEncrypted = true;
                     if (e.size > 0) totalBytes += e.size;
                 }
                 if (files.empty()) return;
+
+                if (!dangerousNames.empty())
+                {
+                    std::wstring warnMsg = (dangerousNames.size() == 1)
+                        ? (L"「" + dangerousNames[0] + L"」為可執行檔或腳本檔。\n\n直接從壓縮檔執行可能具有資安風險，請確認檔案來源可信。\n確定要解壓並執行嗎？")
+                        : (L"選取項目包含 " + std::to_wstring(dangerousNames.size()) + L" 個可執行檔或腳本檔。\n\n直接從壓縮檔執行可能具有資安風險，請確認檔案來源可信。\n確定要解壓並執行嗎？");
+                    if (MessageBoxW(m_hwnd, warnMsg.c_str(), L"安全性警告", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
+                        return;
+                }
 
                 if (files.size() > 16)
                 {

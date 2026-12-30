@@ -431,22 +431,46 @@ namespace
         // IExplorerCommand
         HRESULT __stdcall GetTitle(IShellItemArray* psiItemArray, LPWSTR* ppszName) override
         {
-            const std::wstring title = (m_mode == CommandActionMode::QuickCompressZip)
-                ? BuildQuickZipTitle(psiItemArray)
-                : m_title;
-            return AllocCoTaskWide(title, ppszName);
+            try
+            {
+                const std::wstring title = (m_mode == CommandActionMode::QuickCompressZip)
+                    ? BuildQuickZipTitle(psiItemArray)
+                    : m_title;
+                return AllocCoTaskWide(title, ppszName);
+            }
+            catch (...)
+            {
+                if (ppszName) *ppszName = nullptr;
+                return E_FAIL;
+            }
         }
 
         HRESULT __stdcall GetIcon(IShellItemArray* psiItemArray, LPWSTR* ppszIcon) override
         {
             UNREFERENCED_PARAMETER(psiItemArray);
-            return AllocCoTaskWide(GetIconSpec(), ppszIcon);
+            try
+            {
+                return AllocCoTaskWide(GetIconSpec(), ppszIcon);
+            }
+            catch (...)
+            {
+                if (ppszIcon) *ppszIcon = nullptr;
+                return E_FAIL;
+            }
         }
 
         HRESULT __stdcall GetToolTip(IShellItemArray* psiItemArray, LPWSTR* ppszInfotip) override
         {
             UNREFERENCED_PARAMETER(psiItemArray);
-            return AllocCoTaskWide(m_toolTip, ppszInfotip);
+            try
+            {
+                return AllocCoTaskWide(m_toolTip, ppszInfotip);
+            }
+            catch (...)
+            {
+                if (ppszInfotip) *ppszInfotip = nullptr;
+                return E_FAIL;
+            }
         }
 
         HRESULT __stdcall GetCanonicalName(GUID* pguidCommandName) override
@@ -462,32 +486,47 @@ namespace
             UNREFERENCED_PARAMETER(fOkToBeSlow);
             if (!pCmdState)
                 return E_POINTER;
-            bool visible = false;
-            switch (m_rule)
+            try
             {
-            case VisibilityRule::PrimaryArchiveOnly:
-                visible = IsPrimaryArchiveSelection(psiItemArray);
-                break;
-            case VisibilityRule::ArchiveOrSfx:
-                visible = IsArchiveSelection(psiItemArray);
-                break;
-            case VisibilityRule::SingleFileOrArchive:
-                visible = IsSingleRegularFileSelection(psiItemArray) || IsArchiveSelection(psiItemArray);
-                break;
-            case VisibilityRule::NonArchiveOnly:
-            default:
-                visible = !IsPrimaryArchiveSelection(psiItemArray);
-                break;
+                bool visible = false;
+                switch (m_rule)
+                {
+                case VisibilityRule::PrimaryArchiveOnly:
+                    visible = IsPrimaryArchiveSelection(psiItemArray);
+                    break;
+                case VisibilityRule::ArchiveOrSfx:
+                    visible = IsArchiveSelection(psiItemArray);
+                    break;
+                case VisibilityRule::SingleFileOrArchive:
+                    visible = IsSingleRegularFileSelection(psiItemArray) || IsArchiveSelection(psiItemArray);
+                    break;
+                case VisibilityRule::NonArchiveOnly:
+                default:
+                    visible = !IsPrimaryArchiveSelection(psiItemArray);
+                    break;
+                }
+                *pCmdState = visible ? ECS_ENABLED : ECS_HIDDEN;
+                return S_OK;
             }
-            *pCmdState = visible ? ECS_ENABLED : ECS_HIDDEN;
-            return S_OK;
+            catch (...)
+            {
+                *pCmdState = ECS_HIDDEN;
+                return E_FAIL;
+            }
         }
 
         HRESULT __stdcall Invoke(IShellItemArray* psiItemArray, IBindCtx* pbc) override
         {
             UNREFERENCED_PARAMETER(pbc);
-            LaunchSmart7z(psiItemArray, m_mode);
-            return S_OK;
+            try
+            {
+                LaunchSmart7z(psiItemArray, m_mode);
+                return S_OK;
+            }
+            catch (...)
+            {
+                return E_FAIL;
+            }
         }
 
         HRESULT __stdcall GetFlags(EXPCMDFLAGS* pFlags) override
@@ -657,8 +696,17 @@ namespace
         {
             if (!ppenum)
                 return E_POINTER;
-            *ppenum = new (std::nothrow) Smart7zEnumSubCommands(m_commands, m_index);
-            return *ppenum ? S_OK : E_OUTOFMEMORY;
+            *ppenum = nullptr;
+            try
+            {
+                *ppenum = new (std::nothrow) Smart7zEnumSubCommands(m_commands, m_index);
+                return *ppenum ? S_OK : E_OUTOFMEMORY;
+            }
+            catch (...)
+            {
+                *ppenum = nullptr;
+                return E_FAIL;
+            }
         }
 
     private:
@@ -716,21 +764,31 @@ namespace
         HRESULT __stdcall GetTitle(IShellItemArray* psiItemArray, LPWSTR* ppszName) override
         {
             UNREFERENCED_PARAMETER(psiItemArray);
-            return AllocCoTaskWide(L"Smart7z", ppszName);
+            try { return AllocCoTaskWide(L"Smart7z", ppszName); }
+            catch (...) { if (ppszName) *ppszName = nullptr; return E_FAIL; }
         }
 
         HRESULT __stdcall GetIcon(IShellItemArray* psiItemArray, LPWSTR* ppszIcon) override
         {
             UNREFERENCED_PARAMETER(psiItemArray);
-            return AllocCoTaskWide(GetIconSpec(), ppszIcon);
+            try { return AllocCoTaskWide(GetIconSpec(), ppszIcon); }
+            catch (...) { if (ppszIcon) *ppszIcon = nullptr; return E_FAIL; }
         }
 
         HRESULT __stdcall GetToolTip(IShellItemArray* psiItemArray, LPWSTR* ppszInfotip) override
         {
-            const std::wstring tip = IsArchiveSelection(psiItemArray)
-                ? L"使用 Smart7zLauncher 自動修正編碼並智慧解壓縮"
-                : L"使用 Smart7zLauncher 建立壓縮檔";
-            return AllocCoTaskWide(tip, ppszInfotip);
+            try
+            {
+                const std::wstring tip = IsArchiveSelection(psiItemArray)
+                    ? L"使用 Smart7zLauncher 自動修正編碼並智慧解壓縮"
+                    : L"使用 Smart7zLauncher 建立壓縮檔";
+                return AllocCoTaskWide(tip, ppszInfotip);
+            }
+            catch (...)
+            {
+                if (ppszInfotip) *ppszInfotip = nullptr;
+                return E_FAIL;
+            }
         }
 
         HRESULT __stdcall GetCanonicalName(GUID* pguidCommandName) override
@@ -754,11 +812,18 @@ namespace
         HRESULT __stdcall Invoke(IShellItemArray* psiItemArray, IBindCtx* pbc) override
         {
             UNREFERENCED_PARAMETER(pbc);
-            const CommandActionMode mode = IsArchiveSelection(psiItemArray)
-                ? CommandActionMode::ExtractSmart
-                : CommandActionMode::CompressDialog;
-            LaunchSmart7z(psiItemArray, mode);
-            return S_OK;
+            try
+            {
+                const CommandActionMode mode = IsArchiveSelection(psiItemArray)
+                    ? CommandActionMode::ExtractSmart
+                    : CommandActionMode::CompressDialog;
+                LaunchSmart7z(psiItemArray, mode);
+                return S_OK;
+            }
+            catch (...)
+            {
+                return E_FAIL;
+            }
         }
 
         HRESULT __stdcall GetFlags(EXPCMDFLAGS* pFlags) override
@@ -773,8 +838,17 @@ namespace
         {
             if (!ppEnum)
                 return E_POINTER;
-            *ppEnum = new (std::nothrow) Smart7zEnumSubCommands();
-            return *ppEnum ? S_OK : E_OUTOFMEMORY;
+            *ppEnum = nullptr;
+            try
+            {
+                *ppEnum = new (std::nothrow) Smart7zEnumSubCommands();
+                return *ppEnum ? S_OK : E_OUTOFMEMORY;
+            }
+            catch (...)
+            {
+                *ppEnum = nullptr;
+                return E_FAIL;
+            }
         }
 
     private:
@@ -876,16 +950,24 @@ extern "C" HRESULT __stdcall DllGetClassObject(REFCLSID rclsid, REFIID riid, voi
         return E_POINTER;
     *ppv = nullptr;
 
-    if (rclsid != CLSID_Smart7zRootCommand)
-        return CLASS_E_CLASSNOTAVAILABLE;
+    try
+    {
+        if (rclsid != CLSID_Smart7zRootCommand)
+            return CLASS_E_CLASSNOTAVAILABLE;
 
-    Smart7zClassFactory* factory = new (std::nothrow) Smart7zClassFactory();
-    if (!factory)
-        return E_OUTOFMEMORY;
+        Smart7zClassFactory* factory = new (std::nothrow) Smart7zClassFactory();
+        if (!factory)
+            return E_OUTOFMEMORY;
 
-    const HRESULT hr = factory->QueryInterface(riid, ppv);
-    factory->Release();
-    return hr;
+        const HRESULT hr = factory->QueryInterface(riid, ppv);
+        factory->Release();
+        return hr;
+    }
+    catch (...)
+    {
+        *ppv = nullptr;
+        return E_FAIL;
+    }
 }
 
 extern "C" HRESULT __stdcall DllCanUnloadNow()

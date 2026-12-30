@@ -4,6 +4,8 @@
 
 #include <shlobj.h>
 #include <shellapi.h>
+#include <objbase.h>
+#include <wincrypt.h>
 #include <algorithm>
 #include <filesystem>
 
@@ -259,9 +261,17 @@ namespace smart7z
 
             wchar_t tempDir[MAX_PATH]{};
             GetTempPathW(MAX_PATH, tempDir);
-            const std::wstring tick = std::to_wstring(GetTickCount64());
-            const std::wstring ps1Path = std::wstring(tempDir) + L"Smart7zMenu_" + tick + L".ps1";
-            const std::wstring errLogPath = std::wstring(tempDir) + L"Smart7zMenuErr_" + tick + L".txt";
+            GUID guid{};
+            wchar_t guidStr[64]{};
+            if (SUCCEEDED(CoCreateGuid(&guid)) && StringFromGUID2(guid, guidStr, 64) > 0)
+            {
+                // Keep alphanumeric/dash only for clean filename
+            }
+            else
+            {
+                swprintf_s(guidStr, L"%llu", GetTickCount64());
+            }
+            const std::wstring errLogPath = std::wstring(tempDir) + L"Smart7zMenuErr_" + guidStr + L".txt";
 
             const std::wstring wrapped =
                 L"$ErrorActionPreference = 'Stop'\n"
@@ -272,19 +282,25 @@ namespace smart7z
                 L"  exit 1\n"
                 L"}\n";
 
-            // Write UTF-8 with BOM for Windows PowerShell 5.1
-            std::string body = "\xEF\xBB\xBF" + WideToUtf8(wrapped);
-            HANDLE h = CreateFileW(ps1Path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-            if (h == INVALID_HANDLE_VALUE)
+            // Encode UTF-16LE script as Base64 for -EncodedCommand (avoids writable .ps1 TOCTOU in %TEMP%)
+            DWORD b64Len = 0;
+            const auto* rawBytes = reinterpret_cast<const BYTE*>(wrapped.data());
+            const DWORD rawLen = static_cast<DWORD>(wrapped.size() * sizeof(wchar_t));
+            if (!CryptBinaryToStringW(rawBytes, rawLen, CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF, nullptr, &b64Len) || b64Len == 0)
             {
-                outError = L"無法建立暫存 PowerShell 腳本檔。";
+                outError = L"無法編碼 PowerShell 指令。";
                 return false;
             }
-            DWORD written = 0;
-            WriteFile(h, body.data(), static_cast<DWORD>(body.size()), &written, nullptr);
-            CloseHandle(h);
+            std::wstring encodedCmd(b64Len, L'\0');
+            if (!CryptBinaryToStringW(rawBytes, rawLen, CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF, encodedCmd.data(), &b64Len))
+            {
+                outError = L"無法編碼 PowerShell 指令。";
+                return false;
+            }
+            while (!encodedCmd.empty() && encodedCmd.back() == L'\0')
+                encodedCmd.pop_back();
 
-            const std::wstring params = L"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + ps1Path + L"\"";
+            const std::wstring params = L"-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + encodedCmd;
             SHELLEXECUTEINFOW sei{};
             sei.cbSize = sizeof(sei);
             sei.fMask = SEE_MASK_NOCLOSEPROCESS;
@@ -358,7 +374,6 @@ namespace smart7z
                     outError = L"無法啟動系統管理員權限 PowerShell（錯誤代碼：" + std::to_wstring(err) + L"）。";
             }
 
-            DeleteFileW(ps1Path.c_str());
             DeleteFileW(errLogPath.c_str());
             return ok;
         }

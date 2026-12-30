@@ -3,6 +3,7 @@
 #include "../CoreCpp/CoreTypes.h"
 #include <atomic>
 #include <functional>
+#include <memory>
 
 namespace smart7z::ui
 {
@@ -64,7 +65,7 @@ namespace smart7z::ui
 
         std::wstring m_textBuffer;
         std::function<void()> m_cardCallback;
-        std::atomic<uint64_t> m_generation{ 0 };
+        std::shared_ptr<std::atomic<uint64_t>> m_generation = std::make_shared<std::atomic<uint64_t>>(0);
         SevenZipInfo m_lastInfo{};
         std::wstring m_lastArchive;
         ArchiveEntry m_lastEntry{};

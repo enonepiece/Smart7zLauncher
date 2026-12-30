@@ -272,6 +272,33 @@ int wmain(int argc, wchar_t** argv)
         RegDeleteKeyW(HKEY_CURRENT_USER, testKey);
     }
 
+    // 8. Security hardening tests (Windows CRT escaping & ZIP64 integer overflow)
+    wprintf(L"\n[8] Security Hardening (Cmd Escaping & ZIP64 Overflow)\n");
+    {
+        Check(SevenZipEngine::EscapePasswordForCmd(L"plain123") == L"plain123", L"EscapePasswordForCmd plain text unchanged");
+        Check(SevenZipEngine::EscapePasswordForCmd(L"abc\\") == L"abc\\\\", L"EscapePasswordForCmd doubles trailing backslash");
+        Check(SevenZipEngine::EscapePasswordForCmd(L"a\"b") == L"a\\\"b", L"EscapePasswordForCmd escapes embedded quote");
+        Check(SevenZipEngine::EscapePasswordForCmd(L"a\\\"b") == L"a\\\\\\\"b", L"EscapePasswordForCmd doubles backslashes before quote");
+
+        // Malformed ZIP64: EOCD (22 bytes) preceded by ZIP64 Locator (20 bytes) with overflowing offset
+        std::vector<uint8_t> mal(42, 0);
+        auto putU16 = [&](size_t off, uint16_t v) { memcpy(mal.data() + off, &v, 2); };
+        auto putU32 = [&](size_t off, uint32_t v) { memcpy(mal.data() + off, &v, 4); };
+        auto putU64 = [&](size_t off, uint64_t v) { memcpy(mal.data() + off, &v, 8); };
+        putU32(0, 0x07064b50);                  // ZIP64 Locator signature
+        putU64(8, 0xFFFFFFFFFFFFFFE0ULL);       // overflowing zip64EocdOffset
+        putU32(20, 0x06054b50);                 // EOCD signature
+        putU16(20 + 10, 0xFFFF);                // force ZIP64 path
+        putU32(20 + 12, 0xFFFFFFFF);
+        putU32(20 + 16, 0xFFFFFFFF);
+
+        auto malZip = WriteRawTempFile(L"smart7z_mal_zip64.zip", mal);
+        std::wstring mcp;
+        ArchiveListResult r;
+        Check(!ZipFastReader::TryFastListZipEntries(malZip, true, L"", mcp, r), L"ZIP64 overflowing offset safely returns false");
+        DeleteFileW(malZip.c_str());
+    }
+
     wprintf(L"\n=== SUMMARY: %d passed, %d failed ===\n", g_passed, g_failed);
     return g_failed == 0 ? 0 : 1;
 }

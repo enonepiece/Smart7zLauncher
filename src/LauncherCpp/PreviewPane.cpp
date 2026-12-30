@@ -386,9 +386,24 @@ namespace smart7z::ui
         InvalidateRect(m_hwnd, nullptr, FALSE);
     }
 
+        namespace
+        {
+            bool IsSafePreviewFileName(const std::wstring& name)
+            {
+                if (name.empty() || name == L"." || name == L"..")
+                    return false;
+                for (wchar_t ch : name)
+                {
+                    if (ch < 0x20 || ch == L'/' || ch == L'\\' || ch == L':')
+                        return false;
+                }
+                return true;
+            }
+        }
+
     void PreviewPane::ShowEmpty(const std::wstring& message)
     {
-        m_generation.fetch_add(1);
+        m_generation->fetch_add(1);
         ClearImage();
         m_textBuffer.clear();
         SetHeader(L"預覽", false, false);
@@ -398,7 +413,7 @@ namespace smart7z::ui
 
     void PreviewPane::ShowFolderSummary(const ArchiveEntry& folder, const std::vector<ArchiveEntry>& allEntries)
     {
-        m_generation.fetch_add(1);
+        m_generation->fetch_add(1);
         ClearImage();
         m_textBuffer.clear();
         SetHeader(folder.name, false, false);
@@ -431,7 +446,7 @@ namespace smart7z::ui
         const std::wstring& password,
         bool forceLargeLoad)
     {
-        const uint64_t gen = m_generation.fetch_add(1) + 1;
+        const uint64_t gen = m_generation->fetch_add(1) + 1;
         m_lastInfo = info;
         m_lastArchive = archivePath;
         m_lastEntry = entry;
@@ -441,6 +456,14 @@ namespace smart7z::ui
 
         ClearImage();
         m_textBuffer.clear();
+
+        if (!IsSafePreviewFileName(entry.name))
+        {
+            SetHeader(entry.name, false, false);
+            SetWindowTextW(m_hLblFooter, L"");
+            ShowCardMode(L"不安全的檔名", L"基於安全性考量，已略過包含異常路徑字元的檔案預覽。", L"", nullptr);
+            return;
+        }
 
         if (entry.isEncrypted && password.empty())
         {
@@ -475,7 +498,8 @@ namespace smart7z::ui
         ShowCardMode(L"載入中...", entry.name, L"", nullptr);
 
         HWND hwnd = m_hwnd;
-        std::thread([=, this]() {
+        auto genToken = m_generation;
+        std::thread([genToken, hwnd, gen, info, archivePath, entry, tempRoot, mcpArg, password, isImg, isTxt]() {
             auto* payload = new PreviewResultPayload();
             payload->generation = gen;
 
@@ -492,7 +516,7 @@ namespace smart7z::ui
             args.append(L"-- \"").append(archivePath).append(L"\" \"").append(entry.fullPath).push_back(L'"');
 
             const auto res = SevenZipEngine::RunProcessCapture(info.cliPath, args);
-            if (m_generation.load() != gen)
+            if (genToken->load() != gen)
             {
                 delete payload;
                 return;
@@ -558,7 +582,7 @@ namespace smart7z::ui
                 }
             }
 
-            if (m_generation.load() != gen)
+            if (genToken->load() != gen)
             {
                 if (payload->hBitmap) DeleteObject(payload->hBitmap);
                 delete payload;
@@ -570,7 +594,7 @@ namespace smart7z::ui
 
     void PreviewPane::Destroy()
     {
-        m_generation.fetch_add(1);
+        m_generation->fetch_add(1);
         ClearImage();
         if (m_hwnd)
         {
@@ -667,7 +691,7 @@ namespace smart7z::ui
         {
             auto* payload = reinterpret_cast<PreviewResultPayload*>(lParam);
             if (!payload) return 0;
-            if (payload->generation != m_generation.load())
+            if (payload->generation != m_generation->load())
             {
                 if (payload->hBitmap) DeleteObject(payload->hBitmap);
                 delete payload;

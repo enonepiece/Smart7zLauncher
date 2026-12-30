@@ -279,7 +279,7 @@ namespace smart7z
                     ReadU32(locator, 0) == kSigZip64Locator)
                 {
                     const uint64_t zip64EocdOffset = ReadU64(locator, 8);
-                    if (zip64EocdOffset + kZip64EocdMinLen <= fileLength)
+                    if (zip64EocdOffset <= fileLength && kZip64EocdMinLen <= fileLength - zip64EocdOffset)
                     {
                         uint8_t z64[kZip64EocdMinLen]{};
                         if (ReadAt(hFile, zip64EocdOffset, z64) &&
@@ -293,7 +293,7 @@ namespace smart7z
                 }
             }
 
-            if (cdOffset >= fileLength || cdSize > kMaxCdReadBytes || cdOffset + cdSize > fileLength)
+            if (cdOffset >= fileLength || cdSize > kMaxCdReadBytes || cdSize > fileLength - cdOffset)
                 return false;
 
             outInfo.totalEntries = std::min(totalEntries, kMaxEntries);
